@@ -28,12 +28,18 @@ loader.load(
     const model = gltf.scene;
     scene.add(model);
 
-    // Recenter and frame the model whatever scale it was authored at.
+    // Recenter the model, then pull the camera back until its bounding sphere fits the FOV.
     const box = new THREE.Box3().setFromObject(model);
     const center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3()).length();
+    const radius = box.getBoundingSphere(new THREE.Sphere()).radius;
     model.position.sub(center);
-    camera.position.setLength(size * 1.1);
+
+    const distance = radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2));
+    camera.position.set(0.5, 0.3, 1).setLength(distance * 0.9);
+    camera.near = distance / 100;
+    camera.far = distance * 100;
+    camera.updateProjectionMatrix();
+    controls.target.set(0, 0, 0);
     controls.update();
   },
   undefined,
