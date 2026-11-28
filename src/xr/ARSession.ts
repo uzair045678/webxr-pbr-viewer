@@ -3,7 +3,8 @@ import type { WebGPURenderer } from 'three/webgpu';
 
 export interface ARSessionOptions {
   renderer: WebGPURenderer;
-  reticle: THREE.Object3D;
+  /** Resolved every frame: the reticle is rebuilt whenever a new model is loaded. */
+  reticle: () => THREE.Object3D | null;
   onPlace: (position: THREE.Vector3, quaternion: THREE.Quaternion) => void;
   onEnd: () => void;
 }
@@ -52,6 +53,8 @@ export class ARSession {
 
   update(frame: XRFrame | undefined): void {
     if (!frame || !this.hitTestSource) return;
+    const reticle = this.options.reticle();
+    if (!reticle) return;
 
     // The reference space three renders with, so the reticle lands in scene coordinates.
     const referenceSpace = this.options.renderer.xr.getReferenceSpace();
@@ -61,7 +64,7 @@ export class ARSession {
     const hit = hits[0];
     if (!hit) {
       this.pose = null;
-      this.options.reticle.visible = false;
+      reticle.visible = false;
       return;
     }
 
@@ -69,8 +72,8 @@ export class ARSession {
     if (!pose) return;
 
     this.pose = pose;
-    this.options.reticle.visible = true;
-    this.options.reticle.matrix.fromArray(pose.transform.matrix);
+    reticle.visible = true;
+    reticle.matrix.fromArray(pose.transform.matrix);
   }
 
   async end(): Promise<void> {
@@ -85,7 +88,8 @@ export class ARSession {
     const position = new THREE.Vector3().setFromMatrixPosition(matrix);
     const quaternion = new THREE.Quaternion().setFromRotationMatrix(matrix);
 
-    this.options.reticle.visible = false;
+    const reticle = this.options.reticle();
+    if (reticle) reticle.visible = false;
     this.options.onPlace(position, quaternion);
   };
 
@@ -94,7 +98,8 @@ export class ARSession {
     this.session = null;
     this.hitTestSource = null;
     this.pose = null;
-    this.options.reticle.visible = false;
+    const reticle = this.options.reticle();
+    if (reticle) reticle.visible = false;
     this.options.onEnd();
   };
 }

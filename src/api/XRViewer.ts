@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { WebGPURenderer } from 'three/webgpu';
-import { createPbrMaterial, type PbrMaterial } from '../core/PBR.js';
+import { createPbrMaterials, type PbrMaps, type PbrMaterialSet } from '../core/PBR.js';
 import { createRenderer, type BackendName } from '../core/Renderer.js';
 import type { ProductSpec } from '../product/ProductSpec.js';
 import { createSpecPanel, type SpecPanel } from '../product/SpecPanel.js';
 import type { Variant } from '../product/Variants.js';
 import { frameSphere } from '../scene/Framing.js';
-import { localBounds, replaceMaterials } from '../scene/SceneGraph.js';
+import { groupOpaqueMeshesByMaterial, localBounds } from '../scene/SceneGraph.js';
 import { createHud, type Hud } from '../ui/Hud.js';
 import { createStats, type Stats } from '../ui/Stats.js';
 import { ARSession } from '../xr/ARSession.js';
@@ -16,8 +16,15 @@ import { isARSupported } from '../xr/ARSupport.js';
 
 export interface ProductManifest {
   modelUrl: string;
-  spec: ProductSpec;
+  /** Optional: a dropped-in model usually has no product data. */
+  spec?: ProductSpec | null;
   variants: readonly Variant[];
+}
+
+export interface LoadOptions {
+  onProgress?: (fraction: number) => void;
+  /** Real-world height for AR, overriding the spec. `null` keeps the model's own scale. */
+  realHeightM?: number | null;
 }
 
 export interface ViewerOptions {
@@ -27,19 +34,43 @@ export interface ViewerOptions {
   forceWebGL?: boolean;
 }
 
-function findSourceMaterial(root: THREE.Object3D): THREE.MeshStandardMaterial | null {
-  let found: THREE.MeshStandardMaterial | null = null;
+function mapsFrom(material: THREE.Material): PbrMaps {
+  const source = material as THREE.Material & {
+    map?: THREE.Texture | null;
+    normalMap?: THREE.Texture | null;
+    color?: THREE.Color;
+  };
+
+  return {
+    baseColor: source.map ?? null,
+    normal: source.normalMap ?? null,
+    // glTF stores a base-colour factor next to the texture; white means "texture only".
+    color: source.color && source.color.getHex() !== 0xffffff ? source.color.getHex() : undefined,
+  };
+}
+
+function texturesOf(material: THREE.Material): THREE.Texture[] {
+  const source = material as THREE.Material & {
+    map?: THREE.Texture | null;
+    normalMap?: THREE.Texture | null;
+  };
+  return [source.map, source.normalMap].filter((texture): texture is THREE.Texture =>
+    Boolean(texture),
+  );
+}
+
+function disposeObject(root: THREE.Object3D): void {
   root.traverse((child) => {
-    if (found !== null || !(child instanceof THREE.Mesh)) return;
-    const material = Array.isArray(child.material) ? child.material[0] : child.material;
-    if (material instanceof THREE.MeshStandardMaterial) found = material;
+    if (child instanceof THREE.Mesh) child.geometry.dispose();
   });
-  return found;
 }
 
 /**
  * The public surface of the viewer: one object that owns the renderer, the product,
  * the UI and the XR session. `main.ts` is just a bootstrap; a host app calls these methods.
+ *
+ * The model can be swapped at any time via `loadModel()`; the previous one is disposed
+ * first, so nothing accumulates across loads.
  */
 export class XRViewer {
   readonly backend: BackendName;
@@ -56,14 +87,27 @@ export class XRViewer {
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
 
-  private pbr: PbrMaterial | null = null;
+  private model: THREE.Object3D | null = null;
+  private materialSet: PbrMaterialSet | null = null;
+  private authoredMaterials: THREE.Material[] = [];
+  private ownedTextures: THREE.Texture[] = [];
+
+  private spec: ProductSpec | null = null;
   private specPanel: SpecPanel | null = null;
   private hud: Hud | null = null;
-  private ar: ARSession | null = null;
-  private reticle: THREE.Mesh | null = null;
   private variants: readonly Variant[] = [];
+
+  private ar: ARSession | null = null;
+  private arChecked = false;
+  private arHudAction: (() => void) | null = null;
+  private reticle: THREE.Mesh | null = null;
+
+  private modelHeight = 1;
+  private nativeRadius = 1;
+  private realHeightM: number | null = null;
   private arScale = 1;
-  private productHeight = 0;
+
+  private wired = false;
   private disposed = false;
 
   private constructor(
@@ -99,40 +143,61 @@ export class XRViewer {
     return viewer;
   }
 
-  /** Load the product. One product per viewer; create another viewer to swap models. */
-  async load(manifest: ProductManifest): Promise<void> {
-    if (this.pbr) throw new Error('This viewer already has a product loaded');
+  /** The model's own height in metres, i.e. what "1:1" means. */
+  get nativeHeight(): number {
+    return this.modelHeight;
+  }
+
+  /** Load a product, replacing any model already loaded. */
+  async loadModel(manifest: ProductManifest, options: LoadOptions = {}): Promise<void> {
     if (manifest.variants.length === 0) throw new Error('A product needs at least one variant');
 
-    const gltf = await new GLTFLoader().loadAsync(manifest.modelUrl);
-    if (this.disposed) return;
+    // Fetch first: a failed download must leave the current model on screen, not a blank scene.
+    const gltf = await this.loadGltf(manifest.modelUrl, options.onProgress);
+    if (this.disposed) {
+      disposeObject(gltf.scene);
+      return;
+    }
+
+    if (this.ar?.active) await this.ar.end();
+    this.clearProduct();
 
     const model = gltf.scene;
-    const source = findSourceMaterial(model);
+    const groups = groupOpaqueMeshesByMaterial(model);
 
-    // Reuse the asset's own albedo and normal maps; variants only change the BRDF params.
-    this.pbr = createPbrMaterial(manifest.variants[0]!, {
-      baseColor: source?.map ?? null,
-      normal: source?.normalMap ?? null,
+    // One custom material per authored material, all sharing the same BRDF uniforms.
+    this.materialSet = createPbrMaterials(
+      manifest.variants[0]!,
+      groups.map((group) => mapsFrom(group.material)),
+    );
+    groups.forEach((group, index) => {
+      const material = this.materialSet!.materials[index]!;
+      for (const mesh of group.meshes) mesh.material = material;
     });
-    replaceMaterials(model, this.pbr.material);
+
+    this.model = model;
+    this.authoredMaterials = groups.map((group) => group.material);
+    this.ownedTextures = groups.flatMap((group) => texturesOf(group.material));
+
+    this.spec = manifest.spec ?? null;
+    this.variants = manifest.variants;
     this.product.add(model);
 
     // Centre the model on its own bounding box, in model space.
     const box = localBounds(model);
     const center = box.getCenter(new THREE.Vector3());
-    const radius = box.getBoundingSphere(new THREE.Sphere()).radius;
-    this.productHeight = box.max.y - box.min.y;
+    this.nativeRadius = Math.max(box.getBoundingSphere(new THREE.Sphere()).radius, 1e-4);
+    this.modelHeight = Math.max(box.max.y - box.min.y, 1e-4);
     model.position.sub(center);
 
-    frameSphere(this.camera, new THREE.Vector3(), radius);
+    this.realHeightM = options.realHeightM ?? null;
+    this.updateArScale();
+
+    frameSphere(this.camera, new THREE.Vector3(), this.nativeRadius);
     this.controls.target.set(0, 0, 0);
+    this.controls.enabled = true;
     this.controls.update();
 
-    // glTF units are metres; assets are often not authored to life size.
-    this.arScale = manifest.spec.heightM / this.productHeight;
-
-    this.buildReticle(radius * this.arScale);
     this.buildUi(manifest);
     this.wireInput();
     await this.detectAR();
@@ -141,11 +206,17 @@ export class XRViewer {
   setVariant(id: string): void {
     const variant = this.variants.find((candidate) => candidate.id === id);
     if (!variant) throw new Error(`Unknown variant "${id}"`);
-    if (!this.pbr) throw new Error('Call load() before setVariant()');
+    if (!this.materialSet) throw new Error('Call loadModel() before setVariant()');
 
-    this.pbr.apply(variant);
+    this.materialSet.apply(variant);
     this.hud?.setVariant(variant.id);
     this.specPanel?.setVariant(variant.label);
+  }
+
+  /** Real-world height in metres; `null` falls back to the spec, then to 1:1. */
+  setRealHeight(metres: number | null): void {
+    this.realHeightM = metres !== null && Number.isFinite(metres) && metres > 0 ? metres : null;
+    this.updateArScale();
   }
 
   toggleSpecs(): void {
@@ -182,18 +253,51 @@ export class XRViewer {
     this.renderer.setAnimationLoop(null);
     window.removeEventListener('resize', this.onResize);
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.clearProduct();
+    if (this.reticle) {
+      this.scene.remove(this.reticle);
+      this.reticle.geometry.dispose();
+      (this.reticle.material as THREE.Material).dispose();
+      this.reticle = null;
+    }
     this.controls.dispose();
     this.stats.dispose();
     this.hud?.dispose();
     this.specPanel?.dispose();
-    this.product.traverse((child) => {
-      if (child instanceof THREE.Mesh) child.geometry.dispose();
-    });
-    this.product.clear();
     this.renderer.dispose();
   }
 
-  private buildReticle(radius: number): void {
+  private loadGltf(url: string, onProgress?: (fraction: number) => void): Promise<GLTF> {
+    return new Promise((resolve, reject) => {
+      new GLTFLoader().load(
+        url,
+        resolve,
+        onProgress
+          ? (event: ProgressEvent) => {
+              if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+            }
+          : undefined,
+        (error) => reject(error instanceof Error ? error : new Error(String(error))),
+      );
+    });
+  }
+
+  private updateArScale(): void {
+    const target = this.realHeightM ?? this.spec?.heightM ?? null;
+    this.arScale = target === null ? 1 : target / this.modelHeight;
+    if (this.ar?.active) this.product.scale.setScalar(this.arScale);
+    this.rebuildReticle();
+  }
+
+  private rebuildReticle(): void {
+    if (this.reticle) {
+      this.scene.remove(this.reticle);
+      this.reticle.geometry.dispose();
+      (this.reticle.material as THREE.Material).dispose();
+    }
+
+    // Sized in real-world metres so it matches the placed product, not the raw asset.
+    const radius = Math.max(this.nativeRadius * this.arScale, 1e-4);
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(radius * 0.6, radius * 0.75, 48).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x6aa9ff, transparent: true, opacity: 0.9 }),
@@ -206,45 +310,47 @@ export class XRViewer {
   }
 
   private buildUi(manifest: ProductManifest): void {
-    this.variants = manifest.variants;
+    this.hud?.dispose();
+    this.specPanel?.dispose();
 
-    this.specPanel = createSpecPanel(this.host, manifest.spec);
-    this.specPanel.setVariant(manifest.variants[0]!.label);
+    this.specPanel = manifest.spec ? createSpecPanel(this.host, manifest.spec) : null;
+    this.specPanel?.setVariant(manifest.variants[0]!.label);
 
     this.hud = createHud(this.host, manifest.variants, {
       onVariant: (variant) => this.setVariant(variant.id),
-      onToggleSpecs: () => this.toggleSpecs(),
+      onToggleSpecs: this.specPanel ? () => this.toggleSpecs() : null,
     });
     this.hud.setBackend(this.backend);
+    this.hud.setARAction(this.arHudAction);
   }
 
   private async detectAR(): Promise<void> {
+    if (this.arChecked) return;
+    this.arChecked = true;
+
     const supported = await isARSupported();
     if (!supported || this.disposed) return;
 
-    const reticle = this.reticle;
-    if (!reticle) return;
-
-    const ar = new ARSession({
+    this.ar = new ARSession({
       renderer: this.renderer,
-      reticle,
+      reticle: () => this.reticle,
       onPlace: (position, quaternion) => {
         this.product.scale.setScalar(this.arScale);
         this.product.position.copy(position);
         // Sit on the detected plane instead of sinking half of it into the floor.
-        this.product.position.y += this.productHeight * this.arScale * 0.5;
+        this.product.position.y += (this.modelHeight * this.arScale) / 2;
         this.product.quaternion.copy(quaternion);
-        reticle.visible = false;
+        if (this.reticle) this.reticle.visible = false;
         this.specPanel?.show();
       },
       onEnd: () => this.resetAfterAR(),
     });
-    this.ar = ar;
 
-    this.hud?.setARAction(() => {
-      if (ar.active) void this.endAR();
+    this.arHudAction = () => {
+      if (this.ar?.active) void this.endAR();
       else void this.startAR().catch((error: unknown) => console.error('Failed to start AR', error));
-    });
+    };
+    this.hud?.setARAction(this.arHudAction);
   }
 
   private resetAfterAR(): void {
@@ -257,7 +363,23 @@ export class XRViewer {
     this.hud?.setARActive(false);
   }
 
+  private clearProduct(): void {
+    if (this.model) {
+      this.product.remove(this.model);
+      disposeObject(this.model);
+      this.model = null;
+    }
+    for (const texture of this.ownedTextures) texture.dispose();
+    this.ownedTextures = [];
+    for (const material of this.authoredMaterials) material.dispose();
+    this.authoredMaterials = [];
+    for (const material of this.materialSet?.materials ?? []) material.dispose();
+    this.materialSet = null;
+  }
+
   private wireInput(): void {
+    if (this.wired) return;
+    this.wired = true;
     window.addEventListener('resize', this.onResize);
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.onResize();
@@ -293,7 +415,7 @@ export class XRViewer {
   };
 
   private readonly onPointerDown = (event: PointerEvent): void => {
-    if (this.ar?.active) return;
+    if (this.ar?.active || !this.specPanel) return;
 
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.set(
@@ -301,6 +423,6 @@ export class XRViewer {
       -((event.clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    if (this.raycaster.intersectObject(this.product, true).length > 0) this.specPanel?.show();
+    if (this.raycaster.intersectObject(this.product, true).length > 0) this.specPanel.show();
   };
 }

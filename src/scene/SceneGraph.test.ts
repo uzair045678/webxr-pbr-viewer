@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { collectMeshes, isOpaqueMesh, localBounds, replaceMaterials } from './SceneGraph.js';
+import {
+  collectMeshes,
+  groupOpaqueMeshesByMaterial,
+  isOpaqueMesh,
+  localBounds,
+} from './SceneGraph.js';
 
 function boxMesh(
   size = 1,
@@ -27,36 +32,44 @@ describe('collectMeshes', () => {
   });
 });
 
-describe('replaceMaterials', () => {
-  it('swaps the material on opaque single-material meshes only', () => {
+describe('groupOpaqueMeshesByMaterial', () => {
+  it('groups meshes that share a source material', () => {
     const root = new THREE.Group();
-    const opaque = boxMesh();
-    const glass = boxMesh(1, new THREE.Vector3(), new THREE.MeshBasicMaterial({ transparent: true }));
-    const multi = boxMesh(1, new THREE.Vector3(), [
-      new THREE.MeshBasicMaterial(),
-      new THREE.MeshBasicMaterial(),
-    ]);
-    root.add(opaque, glass, multi);
+    const shared = new THREE.MeshBasicMaterial();
+    const other = new THREE.MeshBasicMaterial();
+    const first = boxMesh(1, new THREE.Vector3(), shared);
+    const second = boxMesh(1, new THREE.Vector3(2, 0, 0), shared);
+    const third = boxMesh(1, new THREE.Vector3(4, 0, 0), other);
+    root.add(first, second, third);
 
-    const replacement = new THREE.MeshBasicMaterial();
-    expect(replaceMaterials(root, replacement)).toBe(1);
-    expect(opaque.material).toBe(replacement);
-    expect(glass.material).not.toBe(replacement);
-    expect(Array.isArray(multi.material)).toBe(true);
+    const groups = groupOpaqueMeshesByMaterial(root);
+
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.material).toBe(shared);
+    expect(groups[0]!.meshes).toEqual([first, second]);
+    expect(groups[1]!.meshes).toEqual([third]);
   });
 
-  it('skips meshes the predicate rejects', () => {
+  it('skips transparent and multi-material meshes', () => {
     const root = new THREE.Group();
-    const first = boxMesh();
-    const second = boxMesh(1, new THREE.Vector3(5, 0, 0));
-    root.add(first, second);
+    root.add(
+      boxMesh(1, new THREE.Vector3(), new THREE.MeshBasicMaterial({ transparent: true })),
+      boxMesh(1, new THREE.Vector3(), [
+        new THREE.MeshBasicMaterial(),
+        new THREE.MeshBasicMaterial(),
+      ]),
+    );
 
-    const replacement = new THREE.MeshBasicMaterial();
-    const changed = replaceMaterials(root, replacement, (mesh) => mesh.position.x === 0);
+    expect(groupOpaqueMeshesByMaterial(root)).toEqual([]);
+  });
 
-    expect(changed).toBe(1);
-    expect(first.material).toBe(replacement);
-    expect(second.material).not.toBe(replacement);
+  it('keeps the order the meshes appear in the graph', () => {
+    const root = new THREE.Group();
+    const a = new THREE.MeshBasicMaterial();
+    const b = new THREE.MeshBasicMaterial();
+    root.add(boxMesh(1, new THREE.Vector3(), a), boxMesh(1, new THREE.Vector3(), b));
+
+    expect(groupOpaqueMeshesByMaterial(root).map((group) => group.material)).toEqual([a, b]);
   });
 });
 

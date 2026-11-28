@@ -2,7 +2,8 @@ import type { Variant } from '../product/Variants.js';
 
 export interface HudActions {
   onVariant: (variant: Variant) => void;
-  onToggleSpecs: () => void;
+  /** `null` when the product has no spec, which hides the specs button. */
+  onToggleSpecs: (() => void) | null;
 }
 
 export interface Hud {
@@ -42,7 +43,8 @@ export function createHud(
   const specs = document.createElement('button');
   specs.type = 'button';
   specs.textContent = 'Product specs';
-  specs.addEventListener('click', actions.onToggleSpecs);
+  specs.hidden = actions.onToggleSpecs === null;
+  if (actions.onToggleSpecs) specs.addEventListener('click', actions.onToggleSpecs);
   panel.append(specs);
 
   const arButton = document.createElement('button');

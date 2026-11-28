@@ -23,19 +23,35 @@ export function isOpaqueMesh(mesh: THREE.Mesh): boolean {
   return !Array.isArray(mesh.material) && !mesh.material.transparent;
 }
 
-/** Swap the material on every accepted mesh; returns how many were changed. */
-export function replaceMaterials(
-  root: THREE.Object3D,
-  material: THREE.Material,
-  accept: (mesh: THREE.Mesh) => boolean = isOpaqueMesh,
-): number {
-  let changed = 0;
+export interface MaterialGroup {
+  /** The material the asset shipped with. */
+  material: THREE.Material;
+  meshes: THREE.Mesh[];
+}
+
+/**
+ * Meshes that can be re-materialed, grouped by the source material they share.
+ *
+ * A model is not one material: assigning a single PBR material to every mesh flattens
+ * per-part colours and textures. One custom material per source material keeps the
+ * asset's structure and keeps the draw calls the same.
+ */
+export function groupOpaqueMeshesByMaterial(root: THREE.Object3D): MaterialGroup[] {
+  const groups = new Map<string, MaterialGroup>();
+
   for (const mesh of collectMeshes(root)) {
-    if (!accept(mesh)) continue;
-    mesh.material = material;
-    changed++;
+    if (!isOpaqueMesh(mesh)) continue;
+    const material = mesh.material as THREE.Material;
+
+    const existing = groups.get(material.uuid);
+    if (existing) {
+      existing.meshes.push(mesh);
+    } else {
+      groups.set(material.uuid, { material, meshes: [mesh] });
+    }
   }
-  return changed;
+
+  return [...groups.values()];
 }
 
 /**
