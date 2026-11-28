@@ -146,8 +146,133 @@
       .source__status {
         color: #8f9aa6;
       }
+      .source__warn {
+        color: #ffd08a;
+      }
       .source__error {
         color: #ff9b9b;
+      }
+      .source__share {
+        padding: 5px 9px;
+        border: 1px solid #3f7d5a;
+        border-radius: 6px;
+        background: #1b2a22;
+        color: #b8e6cc;
+        font: inherit;
+        cursor: pointer;
+      }
+      .share {
+        position: fixed;
+        top: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: min(340px, calc(100vw - 32px));
+        padding: 16px;
+        border: 1px solid #2a2f36;
+        border-radius: 10px;
+        background: #1b1f24f2;
+        backdrop-filter: blur(8px);
+        font: 13px/1.5 system-ui, sans-serif;
+        color: #d7dde3;
+        z-index: 3;
+      }
+      .share__header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .share__header h2 {
+        margin: 0;
+        font-size: 15px;
+      }
+      .share__close {
+        border: none;
+        background: none;
+        color: #8f9aa6;
+        font-size: 20px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .share input[type='file'] {
+        font: inherit;
+        color: #8f9aa6;
+        max-width: 100%;
+      }
+      .share input[type='file']::file-selector-button {
+        margin-right: 8px;
+        padding: 5px 9px;
+        border: 1px solid #343b44;
+        border-radius: 6px;
+        background: #23282f;
+        color: #d7dde3;
+        font: inherit;
+        cursor: pointer;
+      }
+      .share__field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        color: #8f9aa6;
+      }
+      .share input[type='url'],
+      .share__link {
+        width: 100%;
+        padding: 5px 7px;
+        border: 1px solid #343b44;
+        border-radius: 6px;
+        background: #23282f;
+        color: #d7dde3;
+        font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        box-sizing: border-box;
+      }
+      .share__hint,
+      .share__status,
+      .share__error {
+        margin: 0;
+        font-size: 12px;
+      }
+      .share__hint {
+        color: #6f7a86;
+      }
+      .share__status {
+        color: #8f9aa6;
+      }
+      .share__error {
+        color: #ff9b9b;
+      }
+      .share__actions {
+        display: flex;
+        gap: 8px;
+      }
+      .share__actions button {
+        padding: 6px 10px;
+        border: 1px solid #343b44;
+        border-radius: 6px;
+        background: #23282f;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      .share__actions button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .share__qr {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        align-items: center;
+      }
+      /* An author `display` beats the UA [hidden] rule, so hidden elements need this back. */
+      .share[hidden],
+      .share__qr[hidden] {
+        display: none;
+      }
+      .share__qr canvas {
+        border-radius: 8px;
       }
       .stats {
         position: fixed;
@@ -222,6 +347,13 @@
           left: 8px;
           width: auto;
           z-index: 2;
+        }
+        .share {
+          top: 8px;
+          right: 8px;
+          left: 8px;
+          width: auto;
+          transform: none;
         }
         .hud {
           left: 8px;

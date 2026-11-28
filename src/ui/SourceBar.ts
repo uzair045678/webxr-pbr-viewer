@@ -1,6 +1,8 @@
 export interface SourceBarActions {
   onFile: (file: File) => void;
   onHeight: (metres: number | null) => void;
+  /** Dev-only: opens the share panel. `null` hides the button. */
+  onShare?: (() => void) | null;
 }
 
 export interface SourceBar {
@@ -71,7 +73,28 @@ export function createSourceBar(host: HTMLElement, actions: SourceBarActions): S
   error.setAttribute('role', 'alert');
   error.hidden = true;
 
-  panel.append(title, picker, heightRow, progress, status, error);
+  const insecure = document.createElement('div');
+  insecure.className = 'source__warn';
+  if (window.isSecureContext) {
+    insecure.hidden = true;
+  } else {
+    insecure.textContent =
+      'This address is not a secure context, so the browser hides AR. Open the page over HTTPS or on localhost.';
+  }
+
+  panel.append(title, picker);
+
+  // Dev-only: stripped from the production bundle along with the share panel.
+  if (import.meta.env.DEV && actions.onShare) {
+    const share = document.createElement('button');
+    share.type = 'button';
+    share.className = 'source__share';
+    share.textContent = 'Share for AR';
+    share.addEventListener('click', () => actions.onShare?.());
+    panel.append(share);
+  }
+
+  panel.append(heightRow, progress, status, insecure, error);
   host.append(panel);
 
   const onDragOver = (event: DragEvent): void => {

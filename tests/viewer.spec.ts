@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
 
+// The dev server holds one shared model in memory; clear it so tests stay isolated.
+test.beforeEach(async ({ request }) => {
+  await request.delete('/__model');
+});
+
 /**
  * Runs against the forced WebGL2 backend so the assertions don't depend on whether the
  * headless GPU stack exposes WebGPU. The WebGPU path is checked by hand and by the badge.
@@ -80,4 +85,50 @@ test('only offers AR where the device reports support', async ({ page }) => {
   );
 
   await expect(page.getByRole('button', { name: 'Enter AR' })).toHaveCount(supported ? 1 : 0);
+});
+
+test('hands a shared model to the phone through the dev endpoint', async ({ request }) => {
+  const payload = Buffer.from('glTF-binary payload for the round-trip test');
+
+  const post = await request.post('/__model', {
+    data: payload,
+    headers: {
+      'content-type': 'model/gltf-binary',
+      'x-model-name': 'tiny.glb',
+    },
+  });
+  expect(post.status()).toBe(200);
+  expect(await post.json()).toMatchObject({ name: 'tiny.glb', bytes: payload.length });
+
+  const get = await request.get('/__model');
+  expect(get.status()).toBe(200);
+  expect(get.headers()['content-type']).toBe('model/gltf-binary');
+  expect(get.headers()['x-model-name']).toBe('tiny.glb');
+  expect((await get.body()).equals(payload)).toBe(true);
+
+  await request.delete('/__model');
+  expect((await request.get('/__model')).status()).toBe(204);
+});
+
+test('shares a picked model and renders a QR for the phone', async ({ page, request }) => {
+  await page.goto('/?backend=webgl');
+
+  await page.getByRole('button', { name: 'Share for AR' }).click();
+  await expect(page.locator('.share')).toBeVisible();
+
+  await page
+    .locator('.share input[type=file]')
+    .setInputFiles('public/models/DamagedHelmet.glb');
+  await page.locator('.share').getByRole('button', { name: 'Share', exact: true }).click();
+
+  await expect(page.locator('.share__status')).toContainText('DamagedHelmet.glb');
+
+  const canvas = page.locator('.share__qr canvas');
+  await expect(canvas).toBeVisible();
+  expect(await canvas.evaluate((element: HTMLCanvasElement) => element.width)).toBeGreaterThan(100);
+
+  // The phone fetches the same bytes from the dev server.
+  const shared = await request.get('/__model');
+  expect(shared.status()).toBe(200);
+  expect((await shared.body()).length).toBeGreaterThan(1_000_000);
 });

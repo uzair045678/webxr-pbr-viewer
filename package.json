@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:test": "vite --port 4173 --strictPort --host 127.0.0.1 --bypass-lock",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
@@ -19,9 +20,11 @@
   "devDependencies": {
     "@playwright/test": "^1.56.0",
     "@types/node": "^26.6.11",
+    "@types/qrcode": "^1.5.6",
     "@types/three": "^0.187.0",
     "@types/webxr": "^0.5.24",
     "gltfpack": "^1.3.0",
+    "qrcode": "^1.5.4",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^4.0.0"

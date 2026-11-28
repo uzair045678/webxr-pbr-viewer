@@ -26,6 +26,37 @@ that has WebGPU.
 Drop a `.glb` on the page or use the picker. `.gltf` with external `.bin`/textures is
 rejected on purpose: it needs multi-file input and path rewriting.
 
+## Test AR on a phone
+
+The model is on your PC, but AR needs a phone — and WebXR only runs in a **secure context**
+(`https://`, or `localhost`). A plain `http://192.168.x.x` page will silently have no AR
+button at all.
+
+```bash
+npm run dev                                   # terminal 1
+cloudflared tunnel --url http://localhost:5173  # terminal 2, note the https://…trycloudflare.com URL
+```
+
+1. Open http://localhost:5173 on the PC.
+2. Click **Share for AR**, pick the `.glb`, paste the tunnel URL, click **Share**.
+3. Scan the QR with Chrome on Android (not a camera app that opens another browser).
+4. The phone loads the shared model. Set the real height, then tap **Enter AR**.
+
+The QR carries only the page URL — a `.glb` is megabytes, a QR code is kilobytes. The model
+travels PC → dev server → phone over the same origin.
+
+Caveats:
+
+- `server.allowedHosts: true` in `vite.config.ts` is what lets the tunnel's `Host` header
+  through; Vite rejects unknown hosts by default. It is dev-only, but while it runs any
+  hostname can reach your dev server.
+- **A quick tunnel is public.** Anyone with the URL can fetch the shared model. Don't use
+  this with confidential assets.
+- The tunnel hostname changes every run, so regenerate the QR each session.
+- The shared model lives in server memory: restarting `npm run dev` clears it.
+- No tunnel? USB port forwarding (`chrome://inspect` → Port forwarding → 5173) makes
+  `localhost:5173` work on the phone, and the QR can encode `http://localhost:5173/`.
+
 ## Compress a model
 
 ```bash
@@ -68,7 +99,7 @@ src/model/                 file validation, decoder setup, budgets, texture capp
 src/scene/Framing.ts       FOV-aware camera framing (pure, unit tested)
 src/scene/SceneGraph.ts    mesh traversal, material grouping, root-local bounds
 src/product/               ProductSpec, Variants, SpecPanel
-src/ui/                    HUD, source bar, stats overlay (no stats.js)
+src/ui/                    HUD, source bar, share panel, stats overlay (no stats.js)
 src/xr/ARSession.ts        raw WebXR: reference spaces, hit-test, select, teardown
 src/xr/Quality.ts          adaptive quality controller (pure, unit tested)
 ```
