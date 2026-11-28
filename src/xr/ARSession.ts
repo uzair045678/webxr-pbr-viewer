@@ -34,22 +34,36 @@ export class ARSession {
     const xr = navigator.xr;
     if (!xr) throw new Error('WebXR is not available');
 
+    const optionalFeatures = ['dom-overlay', 'anchors', 'local-floor'];
+    // three's XRManager refuses a WebGPU backend unless the session granted this feature.
+    if (this.options.renderer.backend.isWebGPUBackend === true) optionalFeatures.push('webgpu');
+
     const session = await xr.requestSession('immersive-ar', {
       requiredFeatures: ['hit-test'],
-      optionalFeatures: ['dom-overlay', 'anchors', 'local-floor'],
+      optionalFeatures,
       domOverlay: { root: document.body },
     });
 
-    const requestHitTest = session.requestHitTestSource;
-    if (!requestHitTest) throw new Error('hit-test is not supported');
+    try {
+      const requestHitTest = session.requestHitTestSource;
+      if (!requestHitTest) throw new Error('hit-test is not supported');
 
-    const viewerSpace = await session.requestReferenceSpace('viewer');
-    this.hitTestSource = (await requestHitTest.call(session, { space: viewerSpace })) ?? null;
-    if (!this.hitTestSource) throw new Error('hit-test source was not created');
+      const viewerSpace = await session.requestReferenceSpace('viewer');
+      this.hitTestSource = (await requestHitTest.call(session, { space: viewerSpace })) ?? null;
+      if (!this.hitTestSource) throw new Error('hit-test source was not created');
+
+      await this.options.renderer.xr.setSession(session);
+    } catch (error) {
+      // Never leave a half-started session open: the next request would fail with
+      // "There is already an active Immersive XRSession".
+      this.hitTestSource?.cancel();
+      this.hitTestSource = null;
+      await session.end().catch(() => undefined);
+      throw error;
+    }
+
     this.session = session;
     this.placed = false;
-
-    await this.options.renderer.xr.setSession(session);
     this.requestFrameRate(session);
 
     session.addEventListener('select', this.handleSelect);
