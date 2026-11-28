@@ -3,12 +3,15 @@ import type { Variant } from '../product/Variants.js';
 export interface HudActions {
   onVariant: (variant: Variant) => void;
   onToggleSpecs: () => void;
-  onToggleAR: (() => void) | null;
 }
 
 export interface Hud {
   setBackend(name: string): void;
   setARActive(active: boolean): void;
+  setVariant(id: string): void;
+  /** Adds the AR button the first time an action is supplied; `null` removes it. */
+  setARAction(onToggle: (() => void) | null): void;
+  dispose(): void;
 }
 
 export function createHud(
@@ -24,21 +27,17 @@ export function createHud(
   backend.textContent = 'backend: …';
   panel.append(backend);
 
+  const buttons = new Map<string, HTMLButtonElement>();
   for (const variant of variants) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = variant.label;
+    button.dataset.variant = variant.id;
     button.setAttribute('aria-pressed', 'false');
-    button.addEventListener('click', () => {
-      for (const other of panel.querySelectorAll('button[aria-pressed]')) {
-        other.setAttribute('aria-pressed', 'false');
-      }
-      button.setAttribute('aria-pressed', 'true');
-      actions.onVariant(variant);
-    });
+    button.addEventListener('click', () => actions.onVariant(variant));
+    buttons.set(variant.id, button);
     panel.append(button);
   }
-  panel.querySelector('button[aria-pressed]')?.setAttribute('aria-pressed', 'true');
 
   const specs = document.createElement('button');
   specs.type = 'button';
@@ -46,24 +45,41 @@ export function createHud(
   specs.addEventListener('click', actions.onToggleSpecs);
   panel.append(specs);
 
-  let arButton: HTMLButtonElement | null = null;
-  if (actions.onToggleAR) {
-    arButton = document.createElement('button');
-    arButton.type = 'button';
-    arButton.className = 'hud__ar';
-    arButton.textContent = 'Enter AR';
-    arButton.addEventListener('click', () => actions.onToggleAR?.());
-    panel.append(arButton);
-  }
+  const arButton = document.createElement('button');
+  arButton.type = 'button';
+  arButton.className = 'hud__ar';
+  arButton.textContent = 'Enter AR';
+  arButton.hidden = true;
 
   host.append(panel);
 
-  return {
-    setBackend: (name) => {
+  const hud: Hud = {
+    setBackend(name) {
       backend.textContent = `backend: ${name}`;
     },
-    setARActive: (active) => {
-      if (arButton) arButton.textContent = active ? 'Exit AR' : 'Enter AR';
+    setARActive(active) {
+      arButton.textContent = active ? 'Exit AR' : 'Enter AR';
+    },
+    setVariant(id) {
+      for (const [otherId, other] of buttons) {
+        other.setAttribute('aria-pressed', String(otherId === id));
+      }
+    },
+    setARAction(onToggle) {
+      arButton.onclick = onToggle;
+      if (!onToggle) {
+        arButton.hidden = true;
+        arButton.remove();
+        return;
+      }
+      if (!arButton.isConnected) panel.append(arButton);
+      arButton.hidden = false;
+    },
+    dispose() {
+      panel.remove();
     },
   };
+
+  hud.setVariant(variants[0]?.id ?? '');
+  return hud;
 }

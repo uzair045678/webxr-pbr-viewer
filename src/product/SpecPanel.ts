@@ -5,6 +5,7 @@ export interface SpecPanel {
   hide(): void;
   toggle(): void;
   setVariant(label: string): void;
+  dispose(): void;
 }
 
 export function createSpecPanel(host: HTMLElement, spec: ProductSpec): SpecPanel {
@@ -58,6 +59,9 @@ export function createSpecPanel(host: HTMLElement, spec: ProductSpec): SpecPanel
     },
     setVariant: (label) => {
       variant.textContent = `Finish: ${label}`;
+    },
+    dispose: () => {
+      element.remove();
     },
   };
 }
