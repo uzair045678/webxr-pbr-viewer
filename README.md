@@ -7,6 +7,12 @@ true scale.
 Built as a learning project, but structured like a library: `main.ts` is a bootstrap on top
 of the typed `XRViewer` API.
 
+**Live:** https://uzair045678.github.io/webxr-pbr-viewer/ — a PC gets the 3D viewer; a phone
+gets the same page plus the **Enter AR** button, because Pages is HTTPS and WebXR needs a
+secure context. The model bar's **QR code** button hands the address to the phone.
+
+Deploying? Every push to `main` runs the CI suite and publishes `dist/` to GitHub Pages.
+
 ## Stack
 
 Vite · strict TypeScript · three.js (node/WebGPU build) · Vitest · Playwright.
