@@ -10,6 +10,23 @@ import { isARSupported } from './xr/ARSupport.js';
 const canvas = document.querySelector<HTMLCanvasElement>('#app');
 if (!canvas) throw new Error('canvas #app not found');
 
+/**
+ * A startup failure used to leave a blank page with the reason only in the console.
+ * Show it, so a crash is visible on the device instead of looking like a broken link.
+ */
+function showFatal(message: string): void {
+  if (document.querySelector('.fatal')) return;
+  const card = document.createElement('pre');
+  card.className = 'fatal';
+  card.textContent = `The viewer failed to start.\n\n${message}\n\n${location.href}`;
+  document.body.append(card);
+}
+
+window.addEventListener('error', (event) => showFatal(event.message));
+window.addEventListener('unhandledrejection', (event) =>
+  showFatal(event.reason instanceof Error ? event.reason.message : String(event.reason)),
+);
+
 const DEV = import.meta.env.DEV;
 const params = new URLSearchParams(location.search);
 const forceWebGL = params.get('backend') === 'webgl';

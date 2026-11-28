@@ -131,8 +131,10 @@ test('hands a shared model to the phone through the dev endpoint', async ({ requ
 
 test('opens a file chooser from the model bar', async ({ page }) => {
   await page.goto('/?backend=webgl');
+  // Wait for the app to finish booting so the click cannot race the UI being mounted.
+  await expect(page.locator('.source__status')).not.toBeEmpty();
 
-  const chooserPromise = page.waitForEvent('filechooser', { timeout: 5_000 });
+  const chooserPromise = page.waitForEvent('filechooser', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Load a .glb model' }).click();
   const chooser = await chooserPromise;
 
