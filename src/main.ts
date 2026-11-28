@@ -36,7 +36,10 @@ const arFirst = (await isARSupported()) || params.get('ui') === 'ar';
 
 const viewer = await XRViewer.create({
   canvas,
-  forceWebGL,
+  // WebGPU XR sessions require the "webgpu" session feature, which phones don't reliably
+  // grant — three's XRManager then refuses to bind the session. The AR screen therefore uses
+  // the WebGL2 backend, where the XR path has no extra requirements. Desktops keep WebGPU.
+  forceWebGL: forceWebGL || arFirst,
   chrome: arFirst ? 'ar' : 'full',
   onARStateChange: (active) => {
     if (!arFirst) return;
