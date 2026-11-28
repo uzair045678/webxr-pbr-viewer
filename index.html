@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>WebXR PBR Viewer — M1</title>
+    <title>WebXR PBR Viewer — M2</title>
     <style>
       :root {
         color-scheme: dark;
@@ -59,6 +59,63 @@
         border-color: #6aa9ff;
         background: #1d2a3d;
         color: #cfe3ff;
+      }
+      .hud__ar {
+        border-color: #3f7d5a !important;
+        background: #1b2a22 !important;
+        color: #b8e6cc !important;
+      }
+      .spec {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        width: min(320px, calc(100vw - 32px));
+        padding: 16px;
+        border: 1px solid #2a2f36;
+        border-radius: 10px;
+        background: #1b1f24ee;
+        backdrop-filter: blur(8px);
+        font: 13px/1.5 system-ui, sans-serif;
+        color: #d7dde3;
+      }
+      .spec h2 {
+        margin: 0 0 10px;
+        font-size: 15px;
+      }
+      .spec dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 4px 12px;
+        margin: 0 0 10px;
+      }
+      .spec dt {
+        color: #8f9aa6;
+      }
+      .spec dd {
+        margin: 0;
+      }
+      .spec__variant {
+        margin: 0 0 12px;
+        color: #cfe3ff;
+      }
+      .spec button {
+        padding: 6px 10px;
+        border: 1px solid #343b44;
+        border-radius: 6px;
+        background: #23282f;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      /* On phones the panel and the HUD would collide at the bottom, so the panel takes the top. */
+      @media (max-width: 560px) {
+        .spec {
+          top: 16px;
+          right: 16px;
+          bottom: auto;
+          left: 16px;
+          width: auto;
+        }
       }
     </style>
   </head>
