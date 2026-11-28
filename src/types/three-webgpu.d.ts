@@ -10,6 +10,7 @@ declare module 'three/webgpu' {
       canvas?: HTMLCanvasElement;
       antialias?: boolean;
       forceWebGL?: boolean;
+      multiview?: boolean;
     });
     readonly backend: { isWebGPUBackend?: boolean };
     init(): Promise<void>;

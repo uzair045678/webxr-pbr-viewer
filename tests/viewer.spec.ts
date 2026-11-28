@@ -52,6 +52,24 @@ test('shows a live stats overlay', async ({ page }) => {
   await expect(page.locator('.stats')).toContainText('draws');
 });
 
+test('loads a picked .glb and rejects a .gltf with a reason', async ({ page }) => {
+  await page.goto('/?backend=webgl');
+
+  const picker = page.locator('.source input[type=file]');
+  await picker.setInputFiles('public/models/DamagedHelmet.glb');
+
+  await expect(page.locator('.source__status')).toContainText('DamagedHelmet.glb');
+  await expect(page.locator('.source__error')).toBeHidden();
+  // A dropped model has no SKU or dimensions, so the specs button must disappear.
+  await expect(page.getByRole('button', { name: 'Product specs' })).toHaveCount(0);
+
+  await picker.setInputFiles('tests/fixtures/external-resources.gltf');
+
+  await expect(page.locator('.source__error')).toContainText('is not a .glb');
+  // The previous model stays on screen instead of leaving a blank canvas.
+  await expect(page.locator('.source__status')).toContainText('DamagedHelmet.glb');
+});
+
 test('only offers AR where the device reports support', async ({ page }) => {
   await page.goto('/?backend=webgl');
 

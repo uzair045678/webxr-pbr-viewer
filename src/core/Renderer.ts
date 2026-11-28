@@ -16,11 +16,13 @@ export async function createRenderer(
   canvas: HTMLCanvasElement,
   options: RendererOptions = {},
 ): Promise<RendererHandle> {
-  // WebGPURenderer swaps in its WebGL2 backend by itself when WebGPU is unavailable.
+  // WebGPURenderer renders both eyes in one pass when the device supports OVR_multiview2.
+  // It feature-detects and falls back to a normal stereo pass, so this is safe to always ask for.
   const renderer = new WebGPURenderer({
     canvas,
     antialias: true,
     forceWebGL: options.forceWebGL,
+    multiview: true,
   });
   await renderer.init();
 

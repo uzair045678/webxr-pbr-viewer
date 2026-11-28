@@ -16,6 +16,12 @@ import { createHud, type Hud } from '../ui/Hud.js';
 import { createStats, type Stats } from '../ui/Stats.js';
 import { ARSession } from '../xr/ARSession.js';
 import { isARSupported } from '../xr/ARSupport.js';
+import {
+  initialQuality,
+  settingsFor,
+  voteQuality,
+  type QualityVote,
+} from '../xr/Quality.js';
 
 export interface ProductManifest {
   modelUrl: string;
@@ -130,6 +136,9 @@ export class XRViewer {
   private realHeightM: number | null = null;
   private arScale = 1;
   private textureCap = 2048;
+  private arFrameScale = 1;
+  private arFrameRate: number | undefined;
+  private quality: QualityVote;
 
   private wired = false;
   private disposed = false;
@@ -151,6 +160,10 @@ export class XRViewer {
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
 
+    const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    this.quality = { level: initialQuality(backend, deviceMemory), streak: 0 };
+    this.applyQuality();
+
     this.stats = createStats(host);
   }
 
@@ -159,7 +172,6 @@ export class XRViewer {
     const { renderer, backend } = await createRenderer(options.canvas, {
       forceWebGL: options.forceWebGL,
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.xr.enabled = true;
 
     const viewer = new XRViewer(options.canvas, host, renderer, backend);
@@ -226,6 +238,9 @@ export class XRViewer {
     this.wireInput();
     await this.detectAR();
 
+    // A load stalls frames for seconds; start the quality streak clean.
+    this.quality = { level: this.quality.level, streak: 0 };
+
     return this.applyBudgets(options.bytes ?? 0);
   }
 
@@ -250,6 +265,11 @@ export class XRViewer {
     this.textureCap = Math.max(256, Math.floor(edge));
   }
 
+  /** Current quality tier, which drops automatically when frames get slow. */
+  get qualityLevel(): string {
+    return this.quality.level;
+  }
+
   toggleSpecs(): void {
     this.specPanel?.toggle();
   }
@@ -267,6 +287,9 @@ export class XRViewer {
     this.product.scale.setScalar(this.arScale);
     this.hud?.setARActive(true);
 
+    // Must be set before the session binds its framebuffer.
+    this.renderer.xr.setFramebufferScaleFactor(this.arFrameScale);
+
     try {
       await this.ar.start();
     } catch (error) {
@@ -277,6 +300,11 @@ export class XRViewer {
 
   async endAR(): Promise<void> {
     await this.ar?.end();
+  }
+
+  /** Puts the reticle back so the product can be placed somewhere else. */
+  reposition(): void {
+    this.ar?.resumePlacement();
   }
 
   dispose(): void {
@@ -365,6 +393,7 @@ export class XRViewer {
     this.hud = createHud(this.host, manifest.variants, {
       onVariant: (variant) => this.setVariant(variant.id),
       onToggleSpecs: this.specPanel ? () => this.toggleSpecs() : null,
+      onReposition: () => this.reposition(),
     });
     this.hud.setBackend(this.backend);
     this.hud.setARAction(this.arHudAction);
@@ -380,6 +409,7 @@ export class XRViewer {
     this.ar = new ARSession({
       renderer: this.renderer,
       reticle: () => this.reticle,
+      targetFrameRate: () => this.arFrameRate,
       onPlace: (position, quaternion) => {
         this.product.scale.setScalar(this.arScale);
         this.product.position.copy(position);
@@ -443,11 +473,37 @@ export class XRViewer {
         calls?: number;
         triangles: number;
       };
-      this.stats.update({
+      const frameMs = this.stats.update({
         drawCalls: info.drawCalls ?? info.calls ?? 0,
         triangles: info.triangles,
       });
+
+      // The XR compositor owns its own frame pacing, so quality only drifts in the flat viewer.
+      if (!this.ar?.active) this.tickQuality(frameMs);
     });
+  }
+
+  private tickQuality(frameMs: number): void {
+    const vote = voteQuality(this.quality, frameMs);
+    if (vote.level === this.quality.level) {
+      this.quality = vote;
+      return;
+    }
+
+    this.quality = vote;
+    this.applyQuality();
+    console.info(
+      `quality -> ${vote.level} (${frameMs.toFixed(1)} ms/frame, ${this.backend})`,
+    );
+  }
+
+  private applyQuality(): void {
+    const settings = settingsFor(this.quality.level, window.devicePixelRatio);
+    this.renderer.setPixelRatio(settings.pixelRatio);
+    this.textureCap = settings.textureEdge;
+    this.arFrameScale = settings.arFrameScale;
+    this.arFrameRate = settings.arFrameRate;
+    this.onResize();
   }
 
   private readonly onResize = (): void => {

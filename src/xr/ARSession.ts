@@ -7,6 +7,8 @@ export interface ARSessionOptions {
   reticle: () => THREE.Object3D | null;
   onPlace: (position: THREE.Vector3, quaternion: THREE.Quaternion) => void;
   onEnd: () => void;
+  /** Preferred XR frame rate; read at session start, closest supported rate is requested. */
+  targetFrameRate?: () => number | undefined;
 }
 
 /**
@@ -18,6 +20,7 @@ export class ARSession {
   private session: XRSession | null = null;
   private hitTestSource: XRHitTestSource | null = null;
   private pose: XRPose | null = null;
+  private placed = false;
 
   constructor(options: ARSessionOptions) {
     this.options = options;
@@ -44,15 +47,24 @@ export class ARSession {
     this.hitTestSource = (await requestHitTest.call(session, { space: viewerSpace })) ?? null;
     if (!this.hitTestSource) throw new Error('hit-test source was not created');
     this.session = session;
+    this.placed = false;
 
     await this.options.renderer.xr.setSession(session);
+    this.requestFrameRate(session);
 
     session.addEventListener('select', this.handleSelect);
     session.addEventListener('end', this.handleEnd);
   }
 
+  /** Hit-testing costs a raycast per frame, so it stops once the product is placed. */
+  resumePlacement(): void {
+    this.placed = false;
+    const reticle = this.options.reticle();
+    if (reticle) reticle.visible = true;
+  }
+
   update(frame: XRFrame | undefined): void {
-    if (!frame || !this.hitTestSource) return;
+    if (!frame || !this.hitTestSource || this.placed) return;
     const reticle = this.options.reticle();
     if (!reticle) return;
 
@@ -90,14 +102,30 @@ export class ARSession {
 
     const reticle = this.options.reticle();
     if (reticle) reticle.visible = false;
+    this.placed = true;
     this.options.onPlace(position, quaternion);
   };
+
+  private requestFrameRate(session: XRSession): void {
+    const preferred = this.options.targetFrameRate?.();
+    const supported = session.supportedFrameRates;
+    if (!preferred || !supported || supported.length === 0) return;
+
+    // Devices advertise their rates; asking for one they don't list rejects.
+    const closest = Array.from(supported).reduce((best, value) =>
+      Math.abs(value - preferred) < Math.abs(best - preferred) ? value : best,
+    );
+    void session.updateTargetFrameRate(closest).catch(() => {
+      // Not fatal: the device keeps its default rate.
+    });
+  }
 
   private handleEnd = (): void => {
     this.hitTestSource?.cancel();
     this.session = null;
     this.hitTestSource = null;
     this.pose = null;
+    this.placed = false;
     const reticle = this.options.reticle();
     if (reticle) reticle.visible = false;
     this.options.onEnd();

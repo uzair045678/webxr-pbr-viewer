@@ -4,7 +4,8 @@ export interface StatsSample {
 }
 
 export interface Stats {
-  update(sample: StatsSample): void;
+  /** Returns the smoothed frame time in ms, which drives the quality controller. */
+  update(sample: StatsSample): number;
   dispose(): void;
 }
 
@@ -30,23 +31,29 @@ export function createStats(host: HTMLElement): Stats {
   let frames = 0;
   let elapsed = 0;
   let last = performance.now();
+  let smoothed = 16.7;
 
   return {
     update(sample) {
       const now = performance.now();
-      const delta = now - last;
+      // Clamp: a model load or a tab switch produces a multi-second frame that would
+      // otherwise be read as a sustained slowdown.
+      const delta = Math.min(now - last, 250);
       last = now;
+      smoothed = smoothed * 0.9 + delta * 0.1;
 
       frames++;
       elapsed += delta;
-      if (elapsed < SAMPLE_MS) return;
+      if (elapsed >= SAMPLE_MS) {
+        const fps = (frames * 1000) / elapsed;
+        timing.textContent = `${fps.toFixed(0)} fps · ${(elapsed / frames).toFixed(1)} ms`;
+        geometry.textContent = `${sample.drawCalls} draws · ${formatCount(sample.triangles)} tris`;
 
-      const fps = (frames * 1000) / elapsed;
-      timing.textContent = `${fps.toFixed(0)} fps · ${(elapsed / frames).toFixed(1)} ms`;
-      geometry.textContent = `${sample.drawCalls} draws · ${formatCount(sample.triangles)} tris`;
+        frames = 0;
+        elapsed = 0;
+      }
 
-      frames = 0;
-      elapsed = 0;
+      return smoothed;
     },
     dispose() {
       element.remove();

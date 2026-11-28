@@ -4,6 +4,8 @@ export interface HudActions {
   onVariant: (variant: Variant) => void;
   /** `null` when the product has no spec, which hides the specs button. */
   onToggleSpecs: (() => void) | null;
+  /** Shown only while an AR session is running. */
+  onReposition: (() => void) | null;
 }
 
 export interface Hud {
@@ -53,6 +55,15 @@ export function createHud(
   arButton.textContent = 'Enter AR';
   arButton.hidden = true;
 
+  const moveButton = document.createElement('button');
+  moveButton.type = 'button';
+  moveButton.className = 'hud__ar';
+  moveButton.textContent = 'Move';
+  moveButton.hidden = true;
+  if (actions.onReposition) moveButton.addEventListener('click', actions.onReposition);
+
+  panel.append(moveButton);
+
   host.append(panel);
 
   const hud: Hud = {
@@ -61,6 +72,7 @@ export function createHud(
     },
     setARActive(active) {
       arButton.textContent = active ? 'Exit AR' : 'Enter AR';
+      moveButton.hidden = !active || actions.onReposition === null;
     },
     setVariant(id) {
       for (const [otherId, other] of buttons) {
@@ -72,6 +84,7 @@ export function createHud(
       if (!onToggle) {
         arButton.hidden = true;
         arButton.remove();
+        moveButton.hidden = true;
         return;
       }
       if (!arButton.isConnected) panel.append(arButton);
