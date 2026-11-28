@@ -101,4 +101,5 @@ src/xr/Quality.ts          adaptive quality controller (pure, unit tested)
 ## Assets
 
 `public/models/DamagedHelmet.glb` is the Khronos glTF sample asset (CC BY 4.0,
-Microsoft / Khronos Group). Decoder WASM in `public/decoders/` comes from three.js (MIT).
+Microsoft / Khronos Group). The Draco/meshopt/KTX2 decoders ship with three.js (MIT); the
+bundler emits their WASM next to the app chunk, so they load under any base path.

@@ -5,26 +5,25 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 
-/** Decoder WASM copied from three's examples into public/ so it ships with the site. */
-const DECODER_PATH = `${import.meta.env.BASE_URL}decoders/`;
-
 /**
- * One loader that can read the three common compressed glTF flavours:
+ * One loader that reads the three common compressed glTF flavours:
  * Draco (geometry), meshopt (geometry) and KTX2/Basis (GPU-compressed textures).
  *
- * Decoding runs in Web Workers, so a 20 MB model never blocks the render loop.
+ * The decoder WASM is not configured by hand: three's loaders resolve it next to the module
+ * via `new URL(..., import.meta.url)`, so the bundler emits it with a hash and it keeps
+ * working under a GitHub Pages sub-path. Decoding runs in Web Workers, off the render loop.
  */
 export function createGltfLoader(renderer: WebGPURenderer): GLTFLoader {
   const loader = new GLTFLoader();
 
-  const draco = new DRACOLoader().setDecoderPath(`${DECODER_PATH}draco/`);
+  const draco = new DRACOLoader();
   draco.setWorkerLimit(Math.max(1, Math.min(4, navigator.hardwareConcurrency ?? 4)));
   loader.setDRACOLoader(draco);
 
   loader.setMeshoptDecoder(MeshoptDecoder);
 
   // KTX2Loader reads GPU features off the renderer; it understands the WebGPU backend.
-  const ktx2 = new KTX2Loader().setTranscoderPath(`${DECODER_PATH}basis/`);
+  const ktx2 = new KTX2Loader();
   ktx2.detectSupport(renderer as unknown as THREE.WebGLRenderer);
   loader.setKTX2Loader(ktx2);
 
