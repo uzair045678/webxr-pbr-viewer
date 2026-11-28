@@ -137,8 +137,8 @@ test('shares the loaded model and renders a QR for the phone', async ({ page, re
   await expect(panel).toBeVisible();
   // The panel must not ask for the file again — it shares what is already on screen.
   await expect(panel.locator('input[type=file]')).toHaveCount(0);
-
-  await panel.getByRole('button', { name: 'Share', exact: true }).click();
+  // And there is no Share button: the code appears as soon as the panel opens.
+  await expect(panel.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
 
   await expect(page.locator('.share__status')).toContainText('DamagedHelmet.glb');
 
@@ -153,12 +153,20 @@ test('shares the loaded model and renders a QR for the phone', async ({ page, re
   expect((await shared.body()).length).toBeGreaterThan(1_000_000);
 });
 
-test('shares the demo model without picking a file first', async ({ page }) => {
+test('shares the demo model and re-draws the QR when the URL changes', async ({ page }) => {
   await page.goto('/?backend=webgl');
 
   await page.getByRole('button', { name: 'Share for AR' }).click();
-  await page.locator('.share').getByRole('button', { name: 'Share', exact: true }).click();
 
   await expect(page.locator('.share__status')).toContainText('DamagedHelmet.glb');
+  await expect(page.locator('.share__qr canvas')).toBeVisible();
+  await expect(page.locator('.share__link')).toHaveValue('http://127.0.0.1:4173/');
+
+  // Pasting the tunnel address must re-point the code, without another upload.
+  const url = page.locator('.share input[type=url]');
+  await url.fill('https://example-tunnel.test');
+  await url.press('Enter');
+
+  await expect(page.locator('.share__link')).toHaveValue('https://example-tunnel.test/');
   await expect(page.locator('.share__qr canvas')).toBeVisible();
 });

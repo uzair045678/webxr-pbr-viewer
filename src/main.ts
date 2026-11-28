@@ -34,10 +34,17 @@ function safeDecode(value: string): string {
 // Bytes of whatever is on screen, so "Share for AR" can re-upload it without asking again.
 let shareSource: ShareSource | null = null;
 
+/** Falls back to the demo model's bytes, fetched once and cached. */
+async function getShareSource(): Promise<ShareSource | null> {
+  if (shareSource) return shareSource;
+  shareSource = await fetchDemoSource();
+  return shareSource;
+}
+
 // Dynamic so the production build (DEV === false) drops the panel and the QR encoder entirely.
 async function loadSharePanel(): Promise<SharePanel> {
   const { createSharePanel } = await import('./ui/SharePanel.js');
-  return createSharePanel(document.body, () => shareSource);
+  return createSharePanel(document.body, () => getShareSource());
 }
 
 const sharePanel = DEV ? await loadSharePanel() : null;
@@ -161,7 +168,6 @@ async function start(): Promise<void> {
   await viewer.loadModel(DEMO_PRODUCT);
   bar.setNativeHeight(viewer.nativeHeight);
   bar.setStatus('Demo helmet — drop a .glb to load your own');
-  shareSource = await fetchDemoSource();
 }
 
 await start();

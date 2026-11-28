@@ -212,14 +212,10 @@
         font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
         box-sizing: border-box;
       }
-      .share__hint,
       .share__status,
       .share__error {
         margin: 0;
         font-size: 12px;
-      }
-      .share__hint {
-        color: #6f7a86;
       }
       .share__status {
         color: #8f9aa6;
@@ -227,11 +223,8 @@
       .share__error {
         color: #ff9b9b;
       }
-      .share__actions {
-        display: flex;
-        gap: 8px;
-      }
-      .share__actions button {
+      .share > button {
+        align-self: flex-start;
         padding: 6px 10px;
         border: 1px solid #343b44;
         border-radius: 6px;
@@ -240,7 +233,7 @@
         font: inherit;
         cursor: pointer;
       }
-      .share__actions button:disabled {
+      .share > button:disabled {
         opacity: 0.5;
         cursor: default;
       }

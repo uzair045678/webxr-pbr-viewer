@@ -14,15 +14,15 @@ export interface SharePanel {
 const ENDPOINT = '/__model';
 
 /**
- * PC-side "Share for AR": uploads the model that is already on screen to the dev server,
- * then shows the page URL and a QR code of it. The QR carries only the link — a .glb is
- * megabytes, a QR code is kilobytes.
+ * PC-side "Share for AR": opens with the link and QR already rendered.
  *
- * There is no file picker here on purpose: the model comes from the main page.
+ * The QR carries only the page URL — a .glb is megabytes, a QR code is kilobytes. The model
+ * is uploaded to the dev server on open, so re-opening after loading a different model
+ * refreshes both. There is no file picker and no Share button: the model comes from the page.
  */
 export function createSharePanel(
   host: HTMLElement,
-  getSource: () => ShareSource | null,
+  getSource: () => ShareSource | null | Promise<ShareSource | null>,
 ): SharePanel {
   const panel = document.createElement('section');
   panel.className = 'share';
@@ -49,24 +49,6 @@ export function createSharePanel(
   urlInput.spellcheck = false;
   urlLabel.append(urlSpan, urlInput);
 
-  const hint = document.createElement('p');
-  hint.className = 'share__hint';
-  hint.textContent =
-    'Paste the https://…trycloudflare.com address from your tunnel. localhost only works over USB port forwarding.';
-
-  const shareButton = document.createElement('button');
-  shareButton.type = 'button';
-  shareButton.textContent = 'Share';
-
-  const stopButton = document.createElement('button');
-  stopButton.type = 'button';
-  stopButton.textContent = 'Stop sharing';
-  stopButton.hidden = true;
-
-  const actions = document.createElement('div');
-  actions.className = 'share__actions';
-  actions.append(shareButton, stopButton);
-
   const status = document.createElement('p');
   status.className = 'share__status';
 
@@ -74,6 +56,11 @@ export function createSharePanel(
   error.className = 'share__error';
   error.setAttribute('role', 'alert');
   error.hidden = true;
+
+  const stopButton = document.createElement('button');
+  stopButton.type = 'button';
+  stopButton.textContent = 'Stop sharing';
+  stopButton.hidden = true;
 
   const qrWrap = document.createElement('div');
   qrWrap.className = 'share__qr';
@@ -86,33 +73,58 @@ export function createSharePanel(
   link.setAttribute('aria-label', 'Shared page URL');
   qrWrap.append(canvas, link);
 
-  panel.append(header, urlLabel, hint, actions, status, error, qrWrap);
+  panel.append(header, urlLabel, status, error, stopButton, qrWrap);
   host.append(panel);
 
   let busy = false;
+  let shared = false;
 
   function setError(message: string | null): void {
     error.textContent = message ?? '';
     error.hidden = message === null;
   }
 
-  async function onShare(): Promise<void> {
-    if (busy) return;
-
-    const source = getSource();
-    if (!source) {
-      setError('Load a .glb on the main page first.');
-      return;
-    }
-
+  function baseUrl(): string | null {
     const base = urlInput.value.trim().replace(/\/+$/, '');
+    return base.length > 0 ? base : null;
+  }
+
+  /** Draws the QR for the address currently in the field. No upload involved. */
+  async function renderQr(): Promise<void> {
+    const base = baseUrl();
     if (!base) {
       setError('Enter the URL your phone will open.');
       return;
     }
 
+    const pageUrl = `${base}/`;
+    const qrcode = await import('qrcode');
+    await qrcode.toCanvas(canvas, pageUrl, {
+      width: 220,
+      margin: 1,
+      color: { dark: '#0b0d10', light: '#ffffff' },
+    });
+
+    link.value = pageUrl;
+    qrWrap.hidden = false;
+  }
+
+  async function share(): Promise<void> {
+    if (busy) return;
+
+    const source = await getSource();
+    if (!source) {
+      setError('Load a .glb on the main page first.');
+      status.textContent = '';
+      return;
+    }
+    if (!baseUrl()) {
+      setError('Enter the URL your phone will open.');
+      return;
+    }
+
     busy = true;
-    shareButton.disabled = true;
+    stopButton.disabled = true;
     setError(null);
     status.textContent = `Uploading ${source.name}…`;
 
@@ -131,17 +143,8 @@ export function createSharePanel(
         throw new Error(detail.error ?? `server responded ${response.status}`);
       }
 
-      // Plain page URL: the phone asks the dev server for whatever was shared last.
-      const pageUrl = `${base}/`;
-      const qrcode = await import('qrcode');
-      await qrcode.toCanvas(canvas, pageUrl, {
-        width: 220,
-        margin: 1,
-        color: { dark: '#0b0d10', light: '#ffffff' },
-      });
-
-      link.value = pageUrl;
-      qrWrap.hidden = false;
+      await renderQr();
+      shared = true;
       stopButton.hidden = false;
       status.textContent = `Shared ${source.name} · ${formatBytes(source.bytes.size)} — scan with Chrome on Android`;
     } catch (cause) {
@@ -149,7 +152,17 @@ export function createSharePanel(
       status.textContent = '';
     } finally {
       busy = false;
-      shareButton.disabled = false;
+      stopButton.disabled = false;
+    }
+  }
+
+  /** Editing the address re-draws the code in place; the model is already on the server. */
+  async function onUrlChanged(): Promise<void> {
+    if (!shared || busy) return;
+    try {
+      await renderQr();
+    } catch (cause) {
+      setError(`Could not draw the QR code: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
   }
 
@@ -157,13 +170,17 @@ export function createSharePanel(
     try {
       await fetch(ENDPOINT, { method: 'DELETE' });
     } finally {
+      shared = false;
       qrWrap.hidden = true;
       stopButton.hidden = true;
       status.textContent = 'Stopped sharing.';
     }
   }
 
-  shareButton.addEventListener('click', () => void onShare());
+  urlInput.addEventListener('change', () => void onUrlChanged());
+  urlInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') void onUrlChanged();
+  });
   stopButton.addEventListener('click', () => void onStop());
   close.addEventListener('click', () => {
     panel.hidden = true;
@@ -173,7 +190,7 @@ export function createSharePanel(
     open() {
       panel.hidden = false;
       setError(null);
-      shareButton.focus();
+      void share();
     },
     close() {
       panel.hidden = true;
