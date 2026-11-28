@@ -50,6 +50,13 @@ export interface ViewerOptions {
   /** Element that receives the overlay UI (HUD, spec panel, stats). Defaults to document.body. */
   host?: HTMLElement;
   forceWebGL?: boolean;
+  /**
+   * `full` is the desktop viewer. `ar` is the phone: no HUD, no stats, no spec panel — the
+   * model renders behind a single Enter AR button (the host draws that card).
+   */
+  chrome?: 'full' | 'ar';
+  /** Fired when a session starts or ends, so the host can show/hide its AR button. */
+  onARStateChange?: (active: boolean) => void;
 }
 
 function mapsFrom(material: THREE.Material): PbrMaps {
@@ -115,6 +122,8 @@ export class XRViewer {
   private readonly background = new THREE.Color(0x15171a);
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
+  private readonly chrome: 'full' | 'ar';
+  private readonly onARStateChange: ((active: boolean) => void) | undefined;
 
   private model: THREE.Object3D | null = null;
   private materialSet: PbrMaterialSet | null = null;
@@ -148,11 +157,14 @@ export class XRViewer {
     host: HTMLElement,
     renderer: WebGPURenderer,
     backend: BackendName,
+    options: ViewerOptions,
   ) {
     this.canvas = canvas;
     this.host = host;
     this.renderer = renderer;
     this.backend = backend;
+    this.chrome = options.chrome ?? 'full';
+    this.onARStateChange = options.onARStateChange;
 
     this.scene.background = this.background;
     this.scene.add(this.product);
@@ -164,7 +176,9 @@ export class XRViewer {
     this.quality = { level: initialQuality(backend, deviceMemory), streak: 0 };
     this.applyQuality();
 
-    this.stats = createStats(host);
+    // The phone gets a clean screen; `?stats` is the escape hatch for measuring it.
+    const wantsStats = this.chrome === 'full' || new URLSearchParams(location.search).has('stats');
+    this.stats = createStats(host, wantsStats);
   }
 
   static async create(options: ViewerOptions): Promise<XRViewer> {
@@ -174,7 +188,7 @@ export class XRViewer {
     });
     renderer.xr.enabled = true;
 
-    const viewer = new XRViewer(options.canvas, host, renderer, backend);
+    const viewer = new XRViewer(options.canvas, host, renderer, backend, options);
     viewer.start();
     return viewer;
   }
@@ -292,6 +306,7 @@ export class XRViewer {
 
     try {
       await this.ar.start();
+      this.onARStateChange?.(true);
     } catch (error) {
       this.resetAfterAR();
       throw error;
@@ -386,6 +401,11 @@ export class XRViewer {
   private buildUi(manifest: ProductManifest): void {
     this.hud?.dispose();
     this.specPanel?.dispose();
+    this.hud = null;
+    this.specPanel = null;
+
+    // AR chrome: the phone shows only its Enter AR card, drawn by the host.
+    if (this.chrome === 'ar') return;
 
     this.specPanel = manifest.spec ? createSpecPanel(this.host, manifest.spec) : null;
     this.specPanel?.setVariant(manifest.variants[0]!.label);
@@ -437,6 +457,7 @@ export class XRViewer {
     if (this.reticle) this.reticle.visible = false;
     this.controls.enabled = true;
     this.hud?.setARActive(false);
+    this.onARStateChange?.(false);
   }
 
   private clearProduct(): void {

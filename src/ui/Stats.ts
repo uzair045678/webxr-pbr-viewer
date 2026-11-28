@@ -19,9 +19,10 @@ function formatCount(value: number): string {
  * Hand-rolled FPS/frame-time overlay: no stats.js dependency, two text nodes updated twice
  * a second. Counting every frame would force a layout per frame, which is its own bug.
  */
-export function createStats(host: HTMLElement): Stats {
+export function createStats(host: HTMLElement, visible = true): Stats {
   const element = document.createElement('div');
   element.className = 'stats';
+  element.hidden = !visible;
 
   const timing = document.createElement('div');
   const geometry = document.createElement('div');

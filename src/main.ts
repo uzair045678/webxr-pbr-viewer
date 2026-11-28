@@ -2,15 +2,31 @@ import { XRViewer, type ProductManifest } from './api/XRViewer.js';
 import { validateModelFile } from './model/ModelSource.js';
 import { PRODUCT } from './product/ProductSpec.js';
 import { VARIANTS } from './product/Variants.js';
+import { createArPrompt, type ArPrompt } from './ui/ArPrompt.js';
 import type { SharePanel, ShareSource } from './ui/SharePanel.js';
 import { createSourceBar } from './ui/SourceBar.js';
+import { isARSupported } from './xr/ARSupport.js';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#app');
 if (!canvas) throw new Error('canvas #app not found');
 
 const DEV = import.meta.env.DEV;
-const forceWebGL = new URLSearchParams(location.search).get('backend') === 'webgl';
-const viewer = await XRViewer.create({ canvas, forceWebGL });
+const params = new URLSearchParams(location.search);
+const forceWebGL = params.get('backend') === 'webgl';
+
+// The phone gets the minimal screen; ?ui=ar previews it on a desktop.
+const arFirst = (await isARSupported()) || params.get('ui') === 'ar';
+
+const viewer = await XRViewer.create({
+  canvas,
+  forceWebGL,
+  chrome: arFirst ? 'ar' : 'full',
+  onARStateChange: (active) => {
+    if (!arFirst) return;
+    if (active) arPrompt?.hide();
+    else arPrompt?.show();
+  },
+});
 
 const DEMO_PRODUCT: ProductManifest = {
   // BASE_URL keeps the asset path correct under a GitHub Pages sub-path.
@@ -33,13 +49,10 @@ function safeDecode(value: string): string {
 
 // Bytes of whatever is on screen, so "Share for AR" can re-upload it without asking again.
 let shareSource: ShareSource | null = null;
-
-/** Falls back to the demo model's bytes, fetched once and cached. */
-async function getShareSource(): Promise<ShareSource | null> {
-  if (shareSource) return shareSource;
-  shareSource = await fetchDemoSource();
-  return shareSource;
-}
+let currentModel = 'Damaged Helmet';
+let arPrompt: ArPrompt | null = null;
+let bar: ReturnType<typeof createSourceBar> | null = null;
+let sharePanel: SharePanel | null = null;
 
 // Always available: in dev it uploads the model, in production it shows this page's own URL.
 async function loadSharePanel(): Promise<SharePanel> {
@@ -50,53 +63,59 @@ async function loadSharePanel(): Promise<SharePanel> {
   });
 }
 
-const sharePanel = await loadSharePanel();
+/** Falls back to the demo model's bytes, fetched once and cached. */
+async function getShareSource(): Promise<ShareSource | null> {
+  if (shareSource) return shareSource;
+  shareSource = await fetchDemoSource();
+  return shareSource;
+}
 
-const bar = createSourceBar(document.body, {
-  onFile: (file) => void loadFile(file),
-  onHeight: (metres) => viewer.setRealHeight(metres),
-  onShare: () => {
-    // Both overlays at once would cover the model and each other.
-    viewer.showSpecs(false);
-    sharePanel.open();
-  },
-  shareLabel: DEV ? 'Share for AR' : 'QR code',
-});
+async function fetchDemoSource(): Promise<ShareSource | null> {
+  try {
+    // Already downloaded by the viewer, so this comes from the browser cache.
+    const response = await fetch(DEMO_PRODUCT.modelUrl);
+    if (!response.ok) return null;
+    return { bytes: await response.blob(), name: 'DamagedHelmet.glb' };
+  } catch {
+    return null;
+  }
+}
 
 async function loadFile(file: File): Promise<void> {
   const check = validateModelFile(file);
   if (!check.ok) {
-    bar.setError(check.message);
+    bar?.setError(check.message);
     return;
   }
 
-  bar.setError(null);
-  bar.setProgress(0);
-  bar.setStatus(`Loading ${file.name}…`);
+  bar?.setError(null);
+  bar?.setProgress(0);
+  bar?.setStatus(`Loading ${file.name}…`);
 
   const url = URL.createObjectURL(file);
   try {
     // No spec: a dropped model is not a product with a SKU and dimensions.
     const result = await viewer.loadModel(
       { modelUrl: url, spec: null, variants: VARIANTS },
-      { onProgress: bar.setProgress, bytes: file.size },
+      { onProgress: bar?.setProgress, bytes: file.size },
     );
 
-    bar.setNativeHeight(viewer.nativeHeight);
+    bar?.setNativeHeight(viewer.nativeHeight);
     shareSource = { bytes: file, name: file.name };
+    currentModel = file.name;
     const notes = [`${file.name} · ${viewer.nativeHeight.toFixed(2)} m as authored`];
     notes.push(...result.warnings);
     if (result.cappedTextures > 0) {
       notes.push(`${result.cappedTextures} texture(s) resized before upload`);
     }
-    bar.setStatus(notes.join(' · '));
+    bar?.setStatus(notes.join(' · '));
   } catch (error) {
     // loadModel fetches before it clears, so the previous model is still on screen.
-    bar.setError(`Could not load "${file.name}": ${describe(error)}`);
-    bar.setStatus('Still showing the previous model.');
+    bar?.setError(`Could not load "${file.name}": ${describe(error)}`);
+    bar?.setStatus('Still showing the previous model.');
   } finally {
     URL.revokeObjectURL(url);
-    bar.setProgress(null);
+    bar?.setProgress(null);
   }
 }
 
@@ -107,8 +126,8 @@ interface SharedModel {
 }
 
 /**
- * Dev only. The PC shared a model with the dev server, so this page — which is the phone —
- * loads that instead of the demo. Same origin, no id, no user-facing URL loading.
+ * Dev only. The PC shared a model with the dev server, so this page — which may be the
+ * phone — loads that instead of the demo. Same origin, no id, no user-facing URL loading.
  */
 async function fetchSharedModel(): Promise<SharedModel | null> {
   if (!DEV) return null;
@@ -137,39 +156,56 @@ async function fetchSharedModel(): Promise<SharedModel | null> {
   }
 }
 
-async function fetchDemoSource(): Promise<ShareSource | null> {
-  try {
-    // Already downloaded by the viewer, so this comes from the browser cache.
-    const response = await fetch(DEMO_PRODUCT.modelUrl);
-    if (!response.ok) return null;
-    return { bytes: await response.blob(), name: 'DamagedHelmet.glb' };
-  } catch {
-    return null;
-  }
-}
-
 async function start(): Promise<void> {
   const shared = DEV ? await fetchSharedModel() : null;
 
   if (shared) {
     try {
       const result = await viewer.loadModel(shared.manifest, { bytes: shared.blob.size });
-      bar.setNativeHeight(viewer.nativeHeight);
+      bar?.setNativeHeight(viewer.nativeHeight);
       shareSource = { bytes: shared.blob, name: shared.name };
+      currentModel = shared.name;
       const notes = [`${shared.name} · shared from the PC · ${viewer.nativeHeight.toFixed(2)} m`];
       notes.push(...result.warnings);
-      bar.setStatus(notes.join(' · '));
+      bar?.setStatus(notes.join(' · '));
       return;
     } catch (error) {
-      bar.setError(`Shared model failed to load: ${describe(error)}`);
+      bar?.setError(`Shared model failed to load: ${describe(error)}`);
     } finally {
       URL.revokeObjectURL(shared.manifest.modelUrl);
     }
   }
 
   await viewer.loadModel(DEMO_PRODUCT);
-  bar.setNativeHeight(viewer.nativeHeight);
-  bar.setStatus('Demo helmet — drop a .glb to load your own');
+  bar?.setNativeHeight(viewer.nativeHeight);
+  bar?.setStatus('Demo helmet — drop a .glb to load your own');
+}
+
+if (arFirst) {
+  // Phone: one card over the model. WebXR needs a tap, so this card cannot be skipped.
+  arPrompt = createArPrompt(document.body, () => {
+    arPrompt?.setError(null);
+    void viewer.startAR().catch((error: unknown) => {
+      arPrompt?.setError(`AR could not start: ${describe(error)}`);
+    });
+  });
+} else {
+  sharePanel = await loadSharePanel();
+  bar = createSourceBar(document.body, {
+    onFile: (file) => void loadFile(file),
+    onHeight: (metres) => viewer.setRealHeight(metres),
+    onShare: () => {
+      // Both overlays at once would cover the model and each other.
+      viewer.showSpecs(false);
+      sharePanel?.open();
+    },
+    shareLabel: DEV ? 'Share for AR' : 'QR code',
+  });
 }
 
 await start();
+
+if (arPrompt) {
+  arPrompt.setModel(currentModel);
+  arPrompt.show();
+}

@@ -65,6 +65,60 @@
         background: #1b2a22 !important;
         color: #b8e6cc !important;
       }
+      .arprompt {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: linear-gradient(180deg, #0b0d10cc 0%, #0b0d1033 45%, #0b0d10cc 100%);
+        font: 14px/1.5 system-ui, sans-serif;
+        color: #d7dde3;
+      }
+      .arprompt[hidden] {
+        display: none;
+      }
+      .arprompt__card {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: min(340px, 100%);
+        padding: 20px;
+        border: 1px solid #2a2f36;
+        border-radius: 14px;
+        background: #1b1f24f2;
+        backdrop-filter: blur(10px);
+        text-align: center;
+      }
+      .arprompt__name {
+        margin: 0;
+        font-size: 17px;
+      }
+      .arprompt__note {
+        margin: 0;
+        color: #8f9aa6;
+      }
+      .arprompt__enter {
+        margin-top: 6px;
+        padding: 12px 16px;
+        border: 1px solid #3f7d5a;
+        border-radius: 10px;
+        background: #1b2a22;
+        color: #b8e6cc;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .arprompt__enter:hover {
+        background: #21382c;
+      }
+      .arprompt__error {
+        margin: 0;
+        color: #ff9b9b;
+        font-size: 12px;
+      }
       .source {
         position: fixed;
         top: 16px;

@@ -75,6 +75,25 @@ test('loads a picked .glb and rejects a .gltf with a reason', async ({ page }) =
   await expect(page.locator('.source__status')).toContainText('DamagedHelmet.glb');
 });
 
+test('shows the phone screen on ?ui=ar: one card, no desktop chrome', async ({ page }) => {
+  await page.goto('/?ui=ar&backend=webgl');
+
+  const prompt = page.locator('.arprompt');
+  await expect(prompt).toBeVisible();
+  await expect(prompt.getByRole('button', { name: 'Enter AR' })).toBeVisible();
+  await expect(prompt).toContainText('Damaged Helmet');
+
+  // The desktop controls must be gone from the phone screen.
+  await expect(page.locator('.source')).toHaveCount(0);
+  await expect(page.locator('.hud')).toHaveCount(0);
+  await expect(page.locator('.stats')).toBeHidden();
+  await expect(page.locator('.share')).toHaveCount(0);
+
+  // No AR hardware here, so the click must report that instead of doing nothing.
+  await prompt.getByRole('button', { name: 'Enter AR' }).click();
+  await expect(page.locator('.arprompt__error')).toBeVisible();
+});
+
 test('only offers AR where the device reports support', async ({ page }) => {
   await page.goto('/?backend=webgl');
 
