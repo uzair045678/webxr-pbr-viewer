@@ -40,12 +40,18 @@ async function loadFile(file: File): Promise<void> {
   const url = URL.createObjectURL(file);
   try {
     // No spec: a dropped model is not a product with a SKU and dimensions.
-    await viewer.loadModel(
+    const result = await viewer.loadModel(
       { modelUrl: url, spec: null, variants: VARIANTS },
-      { onProgress: bar.setProgress },
+      { onProgress: bar.setProgress, bytes: file.size },
     );
+
     bar.setNativeHeight(viewer.nativeHeight);
-    bar.setStatus(`${file.name} · ${viewer.nativeHeight.toFixed(2)} m as authored`);
+    const notes = [`${file.name} · ${viewer.nativeHeight.toFixed(2)} m as authored`];
+    notes.push(...result.warnings);
+    if (result.cappedTextures > 0) {
+      notes.push(`${result.cappedTextures} texture(s) resized before upload`);
+    }
+    bar.setStatus(notes.join(' · '));
   } catch (error) {
     // loadModel fetches before it clears, so the previous model is still on screen.
     bar.setError(`Could not load "${file.name}": ${describe(error)}`);

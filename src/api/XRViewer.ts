@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { WebGPURenderer } from 'three/webgpu';
 import { createPbrMaterials, type PbrMaps, type PbrMaterialSet } from '../core/PBR.js';
 import { createRenderer, type BackendName } from '../core/Renderer.js';
@@ -8,7 +8,10 @@ import type { ProductSpec } from '../product/ProductSpec.js';
 import { createSpecPanel, type SpecPanel } from '../product/SpecPanel.js';
 import type { Variant } from '../product/Variants.js';
 import { frameSphere } from '../scene/Framing.js';
-import { groupOpaqueMeshesByMaterial, localBounds } from '../scene/SceneGraph.js';
+import { collectMeshes, groupOpaqueMeshesByMaterial, localBounds } from '../scene/SceneGraph.js';
+import { createGltfLoader } from '../model/createGltfLoader.js';
+import { checkBudget } from '../model/ModelBudget.js';
+import { capTexture } from '../model/TextureCap.js';
 import { createHud, type Hud } from '../ui/Hud.js';
 import { createStats, type Stats } from '../ui/Stats.js';
 import { ARSession } from '../xr/ARSession.js';
@@ -25,6 +28,15 @@ export interface LoadOptions {
   onProgress?: (fraction: number) => void;
   /** Real-world height for AR, overriding the spec. `null` keeps the model's own scale. */
   realHeightM?: number | null;
+  /** Size of the source file, when the host knows it (a picked File does). */
+  bytes?: number;
+}
+
+export interface LoadResult {
+  triangles: number;
+  /** How many oversized textures were resampled before upload. */
+  cappedTextures: number;
+  warnings: string[];
 }
 
 export interface ViewerOptions {
@@ -63,6 +75,17 @@ function disposeObject(root: THREE.Object3D): void {
   root.traverse((child) => {
     if (child instanceof THREE.Mesh) child.geometry.dispose();
   });
+}
+
+function countTriangles(root: THREE.Object3D | null): number {
+  if (!root) return 0;
+
+  return collectMeshes(root).reduce((total, mesh) => {
+    const position = mesh.geometry.getAttribute('position');
+    if (!position) return total;
+    const indices = mesh.geometry.index;
+    return total + (indices ? indices.count : position.count) / 3;
+  }, 0);
 }
 
 /**
@@ -106,6 +129,7 @@ export class XRViewer {
   private nativeRadius = 1;
   private realHeightM: number | null = null;
   private arScale = 1;
+  private textureCap = 2048;
 
   private wired = false;
   private disposed = false;
@@ -149,14 +173,14 @@ export class XRViewer {
   }
 
   /** Load a product, replacing any model already loaded. */
-  async loadModel(manifest: ProductManifest, options: LoadOptions = {}): Promise<void> {
+  async loadModel(manifest: ProductManifest, options: LoadOptions = {}): Promise<LoadResult> {
     if (manifest.variants.length === 0) throw new Error('A product needs at least one variant');
 
     // Fetch first: a failed download must leave the current model on screen, not a blank scene.
     const gltf = await this.loadGltf(manifest.modelUrl, options.onProgress);
     if (this.disposed) {
       disposeObject(gltf.scene);
-      return;
+      return { triangles: 0, cappedTextures: 0, warnings: [] };
     }
 
     if (this.ar?.active) await this.ar.end();
@@ -201,6 +225,8 @@ export class XRViewer {
     this.buildUi(manifest);
     this.wireInput();
     await this.detectAR();
+
+    return this.applyBudgets(options.bytes ?? 0);
   }
 
   setVariant(id: string): void {
@@ -217,6 +243,11 @@ export class XRViewer {
   setRealHeight(metres: number | null): void {
     this.realHeightM = metres !== null && Number.isFinite(metres) && metres > 0 ? metres : null;
     this.updateArScale();
+  }
+
+  /** Texture edge budget for the next load; already-uploaded textures are untouched. */
+  setTextureCap(edge: number): void {
+    this.textureCap = Math.max(256, Math.floor(edge));
   }
 
   toggleSpecs(): void {
@@ -269,7 +300,7 @@ export class XRViewer {
 
   private loadGltf(url: string, onProgress?: (fraction: number) => void): Promise<GLTF> {
     return new Promise((resolve, reject) => {
-      new GLTFLoader().load(
+      createGltfLoader(this.renderer).load(
         url,
         resolve,
         onProgress
@@ -282,8 +313,23 @@ export class XRViewer {
     });
   }
 
-  private updateArScale(): void {
-    const target = this.realHeightM ?? this.spec?.heightM ?? null;
+  private applyBudgets(bytes: number): LoadResult {
+    let originalEdge = 0;
+    let cappedTextures = 0;
+
+    for (const texture of this.ownedTextures) {
+      const image = texture.image as { width?: number; height?: number } | null | undefined;
+      originalEdge = Math.max(originalEdge, image?.width ?? 0, image?.height ?? 0);
+      if (capTexture(texture, this.textureCap)) cappedTextures++;
+    }
+
+    const triangles = countTriangles(this.model);
+    const report = checkBudget({ bytes, triangles, maxTextureEdge: originalEdge });
+
+    return { triangles, cappedTextures, warnings: report.issues };
+  }
+
+  private updateArScale(): void {    const target = this.realHeightM ?? this.spec?.heightM ?? null;
     this.arScale = target === null ? 1 : target / this.modelHeight;
     if (this.ar?.active) this.product.scale.setScalar(this.arScale);
     this.rebuildReticle();

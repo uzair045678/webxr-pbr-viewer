@@ -18,7 +18,6 @@ import {
   smoothstep,
   texture,
   uniform,
-  uv,
   vec3,
 } from 'three/tsl';
 
@@ -62,9 +61,10 @@ export function createPbrMaterials(
     const metalness = uniform(initial.metalness);
     const roughness = uniform(initial.roughness);
 
-    // TextureNode converts the sRGB albedo to linear on its own.
-    const albedoTex = maps.baseColor ? texture(maps.baseColor, uv()).rgb : null;
-    const normalTex = maps.normal ? normalMap(texture(maps.normal, uv())) : null;
+    // TextureNode converts the sRGB albedo to linear on its own, and with no explicit uv it
+    // applies the texture's uv transform (KHR_texture_transform) and channels (KHR_texture_*/texCoord).
+    const albedoTex = maps.baseColor ? texture(maps.baseColor).rgb : null;
+    const normalTex = maps.normal ? normalMap(texture(maps.normal)) : null;
 
     const material = new MeshBasicNodeMaterial();
     material.colorNode = Fn(() => {
