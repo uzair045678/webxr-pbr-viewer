@@ -1,4 +1,9 @@
-import { formatBytes, validateModelFile } from '../model/ModelSource.js';
+import { formatBytes } from '../model/ModelSource.js';
+
+export interface ShareSource {
+  bytes: Blob;
+  name: string;
+}
 
 export interface SharePanel {
   open(): void;
@@ -9,11 +14,16 @@ export interface SharePanel {
 const ENDPOINT = '/__model';
 
 /**
- * PC-side "Share for AR": uploads the picked model to the dev server, then shows a QR code
- * of the page URL the phone should open. The QR carries only the link — a .glb is megabytes,
- * a QR code is kilobytes.
+ * PC-side "Share for AR": uploads the model that is already on screen to the dev server,
+ * then shows the page URL and a QR code of it. The QR carries only the link — a .glb is
+ * megabytes, a QR code is kilobytes.
+ *
+ * There is no file picker here on purpose: the model comes from the main page.
  */
-export function createSharePanel(host: HTMLElement): SharePanel {
+export function createSharePanel(
+  host: HTMLElement,
+  getSource: () => ShareSource | null,
+): SharePanel {
   const panel = document.createElement('section');
   panel.className = 'share';
   panel.hidden = true;
@@ -28,11 +38,6 @@ export function createSharePanel(host: HTMLElement): SharePanel {
   close.textContent = '×';
   close.setAttribute('aria-label', 'Close share panel');
   header.append(title, close);
-
-  const picker = document.createElement('input');
-  picker.type = 'file';
-  picker.accept = '.glb,model/gltf-binary';
-  picker.setAttribute('aria-label', 'Model to share');
 
   const urlLabel = document.createElement('label');
   urlLabel.className = 'share__field';
@@ -49,18 +54,18 @@ export function createSharePanel(host: HTMLElement): SharePanel {
   hint.textContent =
     'Paste the https://…trycloudflare.com address from your tunnel. localhost only works over USB port forwarding.';
 
-  const share = document.createElement('button');
-  share.type = 'button';
-  share.textContent = 'Share';
+  const shareButton = document.createElement('button');
+  shareButton.type = 'button';
+  shareButton.textContent = 'Share';
 
-  const stop = document.createElement('button');
-  stop.type = 'button';
-  stop.textContent = 'Stop sharing';
-  stop.hidden = true;
+  const stopButton = document.createElement('button');
+  stopButton.type = 'button';
+  stopButton.textContent = 'Stop sharing';
+  stopButton.hidden = true;
 
   const actions = document.createElement('div');
   actions.className = 'share__actions';
-  actions.append(share, stop);
+  actions.append(shareButton, stopButton);
 
   const status = document.createElement('p');
   status.className = 'share__status';
@@ -81,27 +86,22 @@ export function createSharePanel(host: HTMLElement): SharePanel {
   link.setAttribute('aria-label', 'Shared page URL');
   qrWrap.append(canvas, link);
 
-  panel.append(header, picker, urlLabel, hint, actions, status, error, qrWrap);
+  panel.append(header, urlLabel, hint, actions, status, error, qrWrap);
   host.append(panel);
 
   let busy = false;
 
-  const setError = (message: string | null): void => {
+  function setError(message: string | null): void {
     error.textContent = message ?? '';
     error.hidden = message === null;
-  };
+  }
 
   async function onShare(): Promise<void> {
     if (busy) return;
-    const file = picker.files?.[0];
-    if (!file) {
-      setError('Pick a .glb first.');
-      return;
-    }
 
-    const check = validateModelFile(file);
-    if (!check.ok) {
-      setError(check.message);
+    const source = getSource();
+    if (!source) {
+      setError('Load a .glb on the main page first.');
       return;
     }
 
@@ -112,18 +112,19 @@ export function createSharePanel(host: HTMLElement): SharePanel {
     }
 
     busy = true;
-    share.disabled = true;
+    shareButton.disabled = true;
     setError(null);
-    status.textContent = `Uploading ${file.name}…`;
+    status.textContent = `Uploading ${source.name}…`;
 
     try {
       const response = await fetch(ENDPOINT, {
         method: 'POST',
         headers: {
           'content-type': 'model/gltf-binary',
-          'x-model-name': file.name,
+          // Filenames can be non-ASCII, which is not a legal header value on its own.
+          'x-model-name': encodeURIComponent(source.name),
         },
-        body: file,
+        body: source.bytes,
       });
       if (!response.ok) {
         const detail = (await response.json().catch(() => ({}))) as { error?: string };
@@ -141,14 +142,14 @@ export function createSharePanel(host: HTMLElement): SharePanel {
 
       link.value = pageUrl;
       qrWrap.hidden = false;
-      stop.hidden = false;
-      status.textContent = `Shared ${file.name} · ${formatBytes(file.size)} — scan with Chrome on Android`;
+      stopButton.hidden = false;
+      status.textContent = `Shared ${source.name} · ${formatBytes(source.bytes.size)} — scan with Chrome on Android`;
     } catch (cause) {
       setError(`Could not share: ${cause instanceof Error ? cause.message : String(cause)}`);
       status.textContent = '';
     } finally {
       busy = false;
-      share.disabled = false;
+      shareButton.disabled = false;
     }
   }
 
@@ -157,13 +158,13 @@ export function createSharePanel(host: HTMLElement): SharePanel {
       await fetch(ENDPOINT, { method: 'DELETE' });
     } finally {
       qrWrap.hidden = true;
-      stop.hidden = true;
+      stopButton.hidden = true;
       status.textContent = 'Stopped sharing.';
     }
   }
 
-  share.addEventListener('click', () => void onShare());
-  stop.addEventListener('click', () => void onStop());
+  shareButton.addEventListener('click', () => void onShare());
+  stopButton.addEventListener('click', () => void onStop());
   close.addEventListener('click', () => {
     panel.hidden = true;
   });
@@ -171,7 +172,8 @@ export function createSharePanel(host: HTMLElement): SharePanel {
   return {
     open() {
       panel.hidden = false;
-      picker.focus();
+      setError(null);
+      shareButton.focus();
     },
     close() {
       panel.hidden = true;

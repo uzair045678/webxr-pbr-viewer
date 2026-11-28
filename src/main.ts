@@ -2,7 +2,7 @@ import { XRViewer, type ProductManifest } from './api/XRViewer.js';
 import { validateModelFile } from './model/ModelSource.js';
 import { PRODUCT } from './product/ProductSpec.js';
 import { VARIANTS } from './product/Variants.js';
-import type { SharePanel } from './ui/SharePanel.js';
+import type { SharePanel, ShareSource } from './ui/SharePanel.js';
 import { createSourceBar } from './ui/SourceBar.js';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#app');
@@ -23,10 +23,21 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+// Bytes of whatever is on screen, so "Share for AR" can re-upload it without asking again.
+let shareSource: ShareSource | null = null;
+
 // Dynamic so the production build (DEV === false) drops the panel and the QR encoder entirely.
 async function loadSharePanel(): Promise<SharePanel> {
   const { createSharePanel } = await import('./ui/SharePanel.js');
-  return createSharePanel(document.body);
+  return createSharePanel(document.body, () => shareSource);
 }
 
 const sharePanel = DEV ? await loadSharePanel() : null;
@@ -34,7 +45,13 @@ const sharePanel = DEV ? await loadSharePanel() : null;
 const bar = createSourceBar(document.body, {
   onFile: (file) => void loadFile(file),
   onHeight: (metres) => viewer.setRealHeight(metres),
-  onShare: sharePanel ? () => sharePanel.open() : null,
+  onShare: sharePanel
+    ? () => {
+        // Both overlays at once would cover the model and each other.
+        viewer.showSpecs(false);
+        sharePanel.open();
+      }
+    : null,
 });
 
 async function loadFile(file: File): Promise<void> {
@@ -57,6 +74,7 @@ async function loadFile(file: File): Promise<void> {
     );
 
     bar.setNativeHeight(viewer.nativeHeight);
+    shareSource = { bytes: file, name: file.name };
     const notes = [`${file.name} · ${viewer.nativeHeight.toFixed(2)} m as authored`];
     notes.push(...result.warnings);
     if (result.cappedTextures > 0) {
@@ -75,8 +93,8 @@ async function loadFile(file: File): Promise<void> {
 
 interface SharedModel {
   manifest: ProductManifest;
+  blob: Blob;
   name: string;
-  bytes: number;
 }
 
 /**
@@ -102,9 +120,20 @@ async function fetchSharedModel(): Promise<SharedModel | null> {
 
     return {
       manifest: { modelUrl: URL.createObjectURL(blob), spec: null, variants: VARIANTS },
-      name: response.headers.get('x-model-name') ?? 'shared.glb',
-      bytes: blob.size,
+      blob,
+      name: safeDecode(response.headers.get('x-model-name') ?? 'shared.glb'),
     };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchDemoSource(): Promise<ShareSource | null> {
+  try {
+    // Already downloaded by the viewer, so this comes from the browser cache.
+    const response = await fetch(DEMO_PRODUCT.modelUrl);
+    if (!response.ok) return null;
+    return { bytes: await response.blob(), name: 'DamagedHelmet.glb' };
   } catch {
     return null;
   }
@@ -115,8 +144,9 @@ async function start(): Promise<void> {
 
   if (shared) {
     try {
-      const result = await viewer.loadModel(shared.manifest, { bytes: shared.bytes });
+      const result = await viewer.loadModel(shared.manifest, { bytes: shared.blob.size });
       bar.setNativeHeight(viewer.nativeHeight);
+      shareSource = { bytes: shared.blob, name: shared.name };
       const notes = [`${shared.name} · shared from the PC · ${viewer.nativeHeight.toFixed(2)} m`];
       notes.push(...result.warnings);
       bar.setStatus(notes.join(' · '));
@@ -131,6 +161,7 @@ async function start(): Promise<void> {
   await viewer.loadModel(DEMO_PRODUCT);
   bar.setNativeHeight(viewer.nativeHeight);
   bar.setStatus('Demo helmet — drop a .glb to load your own');
+  shareSource = await fetchDemoSource();
 }
 
 await start();

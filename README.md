@@ -37,13 +37,17 @@ npm run dev                                   # terminal 1
 cloudflared tunnel --url http://localhost:5173  # terminal 2, note the https://…trycloudflare.com URL
 ```
 
-1. Open http://localhost:5173 on the PC.
-2. Click **Share for AR**, pick the `.glb`, paste the tunnel URL, click **Share**.
-3. Scan the QR with Chrome on Android (not a camera app that opens another browser).
-4. The phone loads the shared model. Set the real height, then tap **Enter AR**.
+1. Open http://localhost:5173 on the PC and drop your `.glb` on the page (or pick it).
+2. Click **Share for AR**, paste the tunnel URL, click **Share**.
+3. The popup shows the link and a QR code of it — scan it with Chrome on Android
+   (not a camera app that opens another browser).
+4. The phone loads that model. Set the real height, then tap **Enter AR**.
 
 The QR carries only the page URL — a `.glb` is megabytes, a QR code is kilobytes. The model
 travels PC → dev server → phone over the same origin.
+
+No model picked yet? The demo helmet is shareable too, so you can test the whole AR path
+before touching a file.
 
 Caveats:
 

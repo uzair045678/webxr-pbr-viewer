@@ -163,13 +163,12 @@
       }
       .share {
         position: fixed;
-        top: 16px;
-        left: 50%;
-        transform: translateX(-50%);
+        top: 76px;
+        right: 16px;
         display: flex;
         flex-direction: column;
         gap: 10px;
-        width: min(340px, calc(100vw - 32px));
+        width: min(320px, calc(100vw - 32px));
         padding: 16px;
         border: 1px solid #2a2f36;
         border-radius: 10px;
@@ -177,7 +176,7 @@
         backdrop-filter: blur(8px);
         font: 13px/1.5 system-ui, sans-serif;
         color: #d7dde3;
-        z-index: 3;
+        z-index: 4;
       }
       .share__header {
         display: flex;
@@ -194,21 +193,6 @@
         color: #8f9aa6;
         font-size: 20px;
         line-height: 1;
-        cursor: pointer;
-      }
-      .share input[type='file'] {
-        font: inherit;
-        color: #8f9aa6;
-        max-width: 100%;
-      }
-      .share input[type='file']::file-selector-button {
-        margin-right: 8px;
-        padding: 5px 9px;
-        border: 1px solid #343b44;
-        border-radius: 6px;
-        background: #23282f;
-        color: #d7dde3;
-        font: inherit;
         cursor: pointer;
       }
       .share__field {

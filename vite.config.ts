@@ -11,8 +11,16 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
+/** Filenames arrive percent-encoded because non-ASCII is not a legal header value. */
+function decodeName(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {  return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
 
@@ -53,7 +61,9 @@ function shareModelPlugin(): Plugin {
               }
               const rawName = req.headers['x-model-name'];
               const name =
-                typeof rawName === 'string' && rawName.length > 0 ? rawName : 'shared.glb';
+                typeof rawName === 'string' && rawName.length > 0
+                  ? decodeName(rawName)
+                  : 'shared.glb';
               shared = { bytes, name };
               sendJson(res, 200, { name, bytes: bytes.length });
             },

@@ -110,25 +110,55 @@ test('hands a shared model to the phone through the dev endpoint', async ({ requ
   expect((await request.get('/__model')).status()).toBe(204);
 });
 
-test('shares a picked model and renders a QR for the phone', async ({ page, request }) => {
+test('opens a file chooser from the model bar', async ({ page }) => {
   await page.goto('/?backend=webgl');
 
-  await page.getByRole('button', { name: 'Share for AR' }).click();
-  await expect(page.locator('.share')).toBeVisible();
+  const chooserPromise = page.waitForEvent('filechooser', { timeout: 5_000 });
+  await page.getByRole('button', { name: 'Load a .glb model' }).click();
+  const chooser = await chooserPromise;
+
+  // Regression guard: a stuck modal state in the browser makes this click do nothing at all.
+  expect(chooser).toBeTruthy();
+  await chooser.setFiles('public/models/DamagedHelmet.glb');
+  await expect(page.locator('.source__status')).toContainText('DamagedHelmet.glb');
+});
+
+test('shares the loaded model and renders a QR for the phone', async ({ page, request }) => {
+  await page.goto('/?backend=webgl');
 
   await page
-    .locator('.share input[type=file]')
+    .locator('.source input[type=file]')
     .setInputFiles('public/models/DamagedHelmet.glb');
-  await page.locator('.share').getByRole('button', { name: 'Share', exact: true }).click();
+  await expect(page.locator('.source__status')).toContainText('DamagedHelmet.glb');
+
+  await page.getByRole('button', { name: 'Share for AR' }).click();
+
+  const panel = page.locator('.share');
+  await expect(panel).toBeVisible();
+  // The panel must not ask for the file again — it shares what is already on screen.
+  await expect(panel.locator('input[type=file]')).toHaveCount(0);
+
+  await panel.getByRole('button', { name: 'Share', exact: true }).click();
 
   await expect(page.locator('.share__status')).toContainText('DamagedHelmet.glb');
 
   const canvas = page.locator('.share__qr canvas');
   await expect(canvas).toBeVisible();
   expect(await canvas.evaluate((element: HTMLCanvasElement) => element.width)).toBeGreaterThan(100);
+  await expect(page.locator('.share__link')).toHaveValue(/\/$/);
 
   // The phone fetches the same bytes from the dev server.
   const shared = await request.get('/__model');
   expect(shared.status()).toBe(200);
   expect((await shared.body()).length).toBeGreaterThan(1_000_000);
+});
+
+test('shares the demo model without picking a file first', async ({ page }) => {
+  await page.goto('/?backend=webgl');
+
+  await page.getByRole('button', { name: 'Share for AR' }).click();
+  await page.locator('.share').getByRole('button', { name: 'Share', exact: true }).click();
+
+  await expect(page.locator('.share__status')).toContainText('DamagedHelmet.glb');
+  await expect(page.locator('.share__qr canvas')).toBeVisible();
 });
