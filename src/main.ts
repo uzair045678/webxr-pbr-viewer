@@ -41,24 +41,26 @@ async function getShareSource(): Promise<ShareSource | null> {
   return shareSource;
 }
 
-// Dynamic so the production build (DEV === false) drops the panel and the QR encoder entirely.
+// Always available: in dev it uploads the model, in production it shows this page's own URL.
 async function loadSharePanel(): Promise<SharePanel> {
   const { createSharePanel } = await import('./ui/SharePanel.js');
-  return createSharePanel(document.body, () => getShareSource());
+  return createSharePanel(document.body, {
+    upload: DEV,
+    getSource: () => getShareSource(),
+  });
 }
 
-const sharePanel = DEV ? await loadSharePanel() : null;
+const sharePanel = await loadSharePanel();
 
 const bar = createSourceBar(document.body, {
   onFile: (file) => void loadFile(file),
   onHeight: (metres) => viewer.setRealHeight(metres),
-  onShare: sharePanel
-    ? () => {
-        // Both overlays at once would cover the model and each other.
-        viewer.showSpecs(false);
-        sharePanel.open();
-      }
-    : null,
+  onShare: () => {
+    // Both overlays at once would cover the model and each other.
+    viewer.showSpecs(false);
+    sharePanel.open();
+  },
+  shareLabel: DEV ? 'Share for AR' : 'QR code',
 });
 
 async function loadFile(file: File): Promise<void> {

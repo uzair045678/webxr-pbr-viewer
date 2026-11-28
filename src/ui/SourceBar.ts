@@ -1,8 +1,9 @@
 export interface SourceBarActions {
   onFile: (file: File) => void;
   onHeight: (metres: number | null) => void;
-  /** Dev-only: opens the share panel. `null` hides the button. */
+  /** Optional: a QR/link handoff button. `null` hides it. */
   onShare?: (() => void) | null;
+  shareLabel?: string;
 }
 
 export interface SourceBar {
@@ -84,12 +85,12 @@ export function createSourceBar(host: HTMLElement, actions: SourceBarActions): S
 
   panel.append(title, picker);
 
-  // Dev-only: stripped from the production bundle along with the share panel.
-  if (import.meta.env.DEV && actions.onShare) {
+  // Shown on every build; the panel decides whether it uploads or just shows this page's URL.
+  if (actions.onShare) {
     const share = document.createElement('button');
     share.type = 'button';
     share.className = 'source__share';
-    share.textContent = 'Share for AR';
+    share.textContent = actions.shareLabel ?? 'Share for AR';
     share.addEventListener('click', () => actions.onShare?.());
     panel.append(share);
   }
