@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>WebXR PBR Viewer — M0</title>
+    <title>WebXR PBR Viewer — M1</title>
     <style>
       :root {
         color-scheme: dark;
@@ -13,12 +13,52 @@
         margin: 0;
         height: 100%;
         overflow: hidden;
-        background: #111;
+        background: #15171a;
       }
       #app {
         display: block;
         width: 100%;
         height: 100%;
+      }
+      .hud {
+        position: fixed;
+        left: 16px;
+        bottom: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 12px;
+        border: 1px solid #2a2f36;
+        border-radius: 10px;
+        background: #1b1f24cc;
+        backdrop-filter: blur(6px);
+        font: 13px/1.4 system-ui, sans-serif;
+        color: #d7dde3;
+      }
+      .hud__backend {
+        margin-bottom: 4px;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #8f9aa6;
+      }
+      .hud button {
+        padding: 6px 10px;
+        border: 1px solid #343b44;
+        border-radius: 6px;
+        background: #23282f;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .hud button:hover {
+        background: #2b3139;
+      }
+      .hud button[aria-pressed='true'] {
+        border-color: #6aa9ff;
+        background: #1d2a3d;
+        color: #cfe3ff;
       }
     </style>
   </head>
