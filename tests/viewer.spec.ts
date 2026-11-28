@@ -82,6 +82,8 @@ test('shows the phone screen on ?ui=ar: one card, no desktop chrome', async ({ p
   await expect(prompt).toBeVisible();
   await expect(prompt.getByRole('button', { name: 'Enter AR' })).toBeVisible();
   await expect(prompt).toContainText('Damaged Helmet');
+  // The in-session Move button exists but must stay hidden until a session starts.
+  await expect(page.locator('.ar-move')).toBeHidden();
 
   // The desktop controls must be gone from the phone screen.
   await expect(page.locator('.source')).toHaveCount(0);

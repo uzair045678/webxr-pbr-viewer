@@ -43,8 +43,7 @@ const viewer = await XRViewer.create({
   chrome: arFirst ? 'ar' : 'full',
   onARStateChange: (active) => {
     if (!arFirst) return;
-    if (active) arPrompt?.hide();
-    else arPrompt?.show();
+    arPrompt?.setSessionActive(active);
   },
 });
 
@@ -203,17 +202,21 @@ async function start(): Promise<void> {
 
 if (arFirst) {
   // Phone: one card over the model. WebXR needs a tap, so this card cannot be skipped.
-  arPrompt = createArPrompt(document.body, async () => {
-    arPrompt?.setError(null);
-    try {
-      await viewer.startAR();
-    } catch (error) {
-      const message = describe(error);
-      // A second tap can land while the first session is still opening; that is not a failure.
-      if (!/already an active/i.test(message)) {
-        arPrompt?.setError(`AR could not start: ${message}`);
+  arPrompt = createArPrompt(document.body, {
+    onEnter: async () => {
+      arPrompt?.setError(null);
+      try {
+        await viewer.startAR();
+      } catch (error) {
+        const message = describe(error);
+        // A second tap can land while the first session is still opening; that is not a failure.
+        if (!/already an active/i.test(message)) {
+          arPrompt?.setError(`AR could not start: ${message}`);
+        }
       }
-    }
+    },
+    // Puts the reticle back so the product can be placed somewhere else.
+    onReposition: () => viewer.reposition(),
   });
 } else {
   sharePanel = await loadSharePanel();
@@ -233,5 +236,5 @@ await start();
 
 if (arPrompt) {
   arPrompt.setModel(currentModel);
-  arPrompt.show();
+  arPrompt.setSessionActive(false);
 }

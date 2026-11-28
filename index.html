@@ -123,6 +123,24 @@
         color: #ff9b9b;
         font-size: 12px;
       }
+      .ar-move {
+        position: fixed;
+        bottom: 28px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 12px 22px;
+        border: 1px solid #3f7d5a;
+        border-radius: 999px;
+        background: #1b2a22e6;
+        backdrop-filter: blur(8px);
+        color: #b8e6cc;
+        font: 600 14px/1 system-ui, sans-serif;
+        cursor: pointer;
+        z-index: 5;
+      }
+      .ar-move[hidden] {
+        display: none;
+      }
       .fatal {
         position: fixed;
         inset: 16px auto auto 16px;

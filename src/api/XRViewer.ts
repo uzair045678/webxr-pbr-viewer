@@ -38,6 +38,9 @@ export interface LoadOptions {
   bytes?: number;
 }
 
+/** Where the product floats above the detected surface, in metres. */
+const PLACEMENT_HEIGHT_M = 1;
+
 export interface LoadResult {
   triangles: number;
   /** How many oversized textures were resampled before upload. */
@@ -440,8 +443,8 @@ export class XRViewer {
       onPlace: (position, quaternion) => {
         this.product.scale.setScalar(this.arScale);
         this.product.position.copy(position);
-        // Sit on the detected plane instead of sinking half of it into the floor.
-        this.product.position.y += (this.modelHeight * this.arScale) / 2;
+        // Float above the detected surface: half the model height to centre it, then the gap.
+        this.product.position.y += (this.modelHeight * this.arScale) / 2 + PLACEMENT_HEIGHT_M;
         this.product.quaternion.copy(quaternion);
         if (this.reticle) this.reticle.visible = false;
         this.specPanel?.show();

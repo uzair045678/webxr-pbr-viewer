@@ -1,6 +1,11 @@
+export interface ArPromptActions {
+  onEnter: () => void | Promise<void>;
+  onReposition: () => void;
+}
+
 export interface ArPrompt {
-  show(): void;
-  hide(): void;
+  /** `true` while a session runs: the card hides and the Move button appears. */
+  setSessionActive(active: boolean): void;
   setModel(name: string): void;
   setError(message: string | null): void;
   dispose(): void;
@@ -9,11 +14,9 @@ export interface ArPrompt {
 /**
  * The phone's whole UI: the model renders behind this card, and one button starts the session.
  * WebXR needs a user gesture, so this card is unavoidable — a scanned link cannot auto-enter AR.
+ * Once inside, the card is replaced by a single Move button that puts the reticle back.
  */
-export function createArPrompt(
-  host: HTMLElement,
-  onEnter: () => void | Promise<void>,
-): ArPrompt {
+export function createArPrompt(host: HTMLElement, actions: ArPromptActions): ArPrompt {
   const overlay = document.createElement('div');
   overlay.className = 'arprompt';
 
@@ -37,17 +40,12 @@ export function createArPrompt(
     enter.disabled = true;
     void (async () => {
       try {
-        await onEnter();
+        await actions.onEnter();
       } finally {
         enter.disabled = false;
       }
     })();
   });
-
-  function setError(message: string | null): void {
-    error.textContent = message ?? '';
-    error.hidden = message === null;
-  }
 
   const error = document.createElement('p');
   error.className = 'arprompt__error';
@@ -55,17 +53,30 @@ export function createArPrompt(
   error.hidden = true;
 
   card.append(name, note, enter, error);
+
+  const move = document.createElement('button');
+  move.type = 'button';
+  move.className = 'ar-move';
+  move.textContent = 'Move';
+  move.hidden = true;
+  move.addEventListener('click', actions.onReposition);
+
   overlay.append(card);
-  host.append(overlay);
+  host.append(overlay, move);
+
+  function setError(message: string | null): void {
+    error.textContent = message ?? '';
+    error.hidden = message === null;
+  }
 
   return {
-    show() {
-      overlay.hidden = false;
-      enter.disabled = false;
-      setError(null);
-    },
-    hide() {
-      overlay.hidden = true;
+    setSessionActive(active) {
+      overlay.hidden = active;
+      move.hidden = !active;
+      if (!active) {
+        enter.disabled = false;
+        setError(null);
+      }
     },
     setModel(model) {
       name.textContent = model;
@@ -73,6 +84,7 @@ export function createArPrompt(
     setError,
     dispose() {
       overlay.remove();
+      move.remove();
     },
   };
 }

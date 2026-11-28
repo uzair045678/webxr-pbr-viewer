@@ -70,11 +70,14 @@ export class ARSession {
     session.addEventListener('end', this.handleEnd);
   }
 
-  /** Hit-testing costs a raycast per frame, so it stops once the product is placed. */
+  /** Puts the reticle back so the product can be placed somewhere else. */
   resumePlacement(): void {
     this.placed = false;
+    // Drop the stale pose: otherwise the same tap that pressed "Move" could re-place instantly.
+    this.pose = null;
     const reticle = this.options.reticle();
-    if (reticle) reticle.visible = true;
+    // Hidden until the next frame finds real geometry, so the ring never shows a stale spot.
+    if (reticle) reticle.visible = false;
   }
 
   update(frame: XRFrame | undefined): void {
