@@ -151,6 +151,7 @@ export class XRViewer {
 
   private wired = false;
   private disposed = false;
+  private starting = false;
 
   private constructor(
     canvas: HTMLCanvasElement,
@@ -295,7 +296,11 @@ export class XRViewer {
 
   async startAR(): Promise<void> {
     if (!this.ar) throw new Error('AR is not available on this device');
+    // A double tap must not open a second session: XRSystem throws
+    // "There is already an active Immersive XRSession" and the UI would show it as a failure.
+    if (this.starting || this.ar.active) return;
 
+    this.starting = true;
     this.scene.background = null;
     this.controls.enabled = false;
     this.product.scale.setScalar(this.arScale);
@@ -310,6 +315,8 @@ export class XRViewer {
     } catch (error) {
       this.resetAfterAR();
       throw error;
+    } finally {
+      this.starting = false;
     }
   }
 

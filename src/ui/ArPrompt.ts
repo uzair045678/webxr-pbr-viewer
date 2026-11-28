@@ -10,7 +10,10 @@ export interface ArPrompt {
  * The phone's whole UI: the model renders behind this card, and one button starts the session.
  * WebXR needs a user gesture, so this card is unavoidable — a scanned link cannot auto-enter AR.
  */
-export function createArPrompt(host: HTMLElement, onEnter: () => void): ArPrompt {
+export function createArPrompt(
+  host: HTMLElement,
+  onEnter: () => void | Promise<void>,
+): ArPrompt {
   const overlay = document.createElement('div');
   overlay.className = 'arprompt';
 
@@ -28,7 +31,23 @@ export function createArPrompt(host: HTMLElement, onEnter: () => void): ArPrompt
   enter.type = 'button';
   enter.className = 'arprompt__enter';
   enter.textContent = 'Enter AR';
-  enter.addEventListener('click', onEnter);
+  // Disabled while a session is opening: a second requestSession is rejected by XRSystem.
+  enter.addEventListener('click', () => {
+    if (enter.disabled) return;
+    enter.disabled = true;
+    void (async () => {
+      try {
+        await onEnter();
+      } finally {
+        enter.disabled = false;
+      }
+    })();
+  });
+
+  function setError(message: string | null): void {
+    error.textContent = message ?? '';
+    error.hidden = message === null;
+  }
 
   const error = document.createElement('p');
   error.className = 'arprompt__error';
@@ -42,6 +61,8 @@ export function createArPrompt(host: HTMLElement, onEnter: () => void): ArPrompt
   return {
     show() {
       overlay.hidden = false;
+      enter.disabled = false;
+      setError(null);
     },
     hide() {
       overlay.hidden = true;
@@ -49,10 +70,7 @@ export function createArPrompt(host: HTMLElement, onEnter: () => void): ArPrompt
     setModel(model) {
       name.textContent = model;
     },
-    setError(message) {
-      error.textContent = message ?? '';
-      error.hidden = message === null;
-    },
+    setError,
     dispose() {
       overlay.remove();
     },

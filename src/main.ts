@@ -200,11 +200,17 @@ async function start(): Promise<void> {
 
 if (arFirst) {
   // Phone: one card over the model. WebXR needs a tap, so this card cannot be skipped.
-  arPrompt = createArPrompt(document.body, () => {
+  arPrompt = createArPrompt(document.body, async () => {
     arPrompt?.setError(null);
-    void viewer.startAR().catch((error: unknown) => {
-      arPrompt?.setError(`AR could not start: ${describe(error)}`);
-    });
+    try {
+      await viewer.startAR();
+    } catch (error) {
+      const message = describe(error);
+      // A second tap can land while the first session is still opening; that is not a failure.
+      if (!/already an active/i.test(message)) {
+        arPrompt?.setError(`AR could not start: ${message}`);
+      }
+    }
   });
 } else {
   sharePanel = await loadSharePanel();
